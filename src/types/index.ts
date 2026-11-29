@@ -2,17 +2,52 @@ export type CambridgeLevel = 'starters' | 'movers' | 'flyers';
 export type CambridgePart = 1 | 2 | 3 | 4;
 export type UserRole = 'teacher' | 'student' | 'parent';
 
+export type EducationStage = 'primary' | 'lower-secondary' | 'upper-secondary' | 'cambridge';
+
+export type K12GradeId =
+  | 'grade-1'
+  | 'grade-2'
+  | 'grade-3'
+  | 'grade-4'
+  | 'grade-5'
+  | 'grade-6'
+  | 'grade-7'
+  | 'grade-8'
+  | 'grade-9'
+  | 'grade-10'
+  | 'grade-11'
+  | 'grade-12';
+
+export type GradeId = K12GradeId | CambridgeLevel;
+
+export type SkillType =
+  | 'listening'
+  | 'speaking'
+  | 'reading'
+  | 'writing'
+  | 'vocabulary'
+  | 'pronunciation'
+  | 'grammar'
+  | 'integrated';
+
+export type CognitiveLevel = 'nhan-biet' | 'thong-hieu' | 'van-dung' | 'van-dung-cao';
+
 export type MainRoute =
   | 'home'
+  | 'learning'
+  | 'virtual-world'
+  | 'games'
+  | 'assessment'
+  | 'teacher-tools'
+  | 'guide'
+  | 'remote'
+  // Legacy / deep-link compatible routes
   | 'starters'
   | 'movers'
   | 'flyers'
-  | 'games'
   | 'mock-test'
   | 'editor'
-  | 'classroom'
-  | 'guide'
-  | 'remote';
+  | 'classroom';
 
 export type LessonStage =
   | 'home'
@@ -46,6 +81,73 @@ export type TopicId =
   | 'Places'
   | 'Festivals';
 
+export type VisualStyleTier = 'primary-cartoon' | 'thcs-stylized' | 'thpt-semirealistic';
+
+export type CharacterRole =
+  | 'student-boy'
+  | 'student-girl'
+  | 'teacher'
+  | 'father'
+  | 'mother'
+  | 'grandfather'
+  | 'grandmother'
+  | 'friend'
+  | 'shop-assistant'
+  | 'waiter'
+  | 'doctor'
+  | 'tour-guide'
+  | 'airport-staff'
+  | 'office-worker'
+  | 'engineer';
+
+export type CharacterPose =
+  | 'standing'
+  | 'waving'
+  | 'walking'
+  | 'pointing'
+  | 'holding'
+  | 'presenting'
+  | 'sitting';
+
+export type CharacterEmotion =
+  | 'happy'
+  | 'curious'
+  | 'surprised'
+  | 'worried'
+  | 'excited'
+  | 'proud'
+  | 'neutral';
+
+export interface CharacterSpec {
+  id: string;
+  name: string;
+  role: CharacterRole;
+  styleTier: VisualStyleTier;
+  hairColor: string;
+  skinTone: string;
+  outfitPrimary: string;
+  outfitSecondary: string;
+  pose?: CharacterPose;
+  emotion?: CharacterEmotion;
+  glasses?: boolean;
+  accessory?: 'backpack' | 'book' | 'tablet' | 'tray' | 'stethoscope' | 'badge' | 'none';
+}
+
+export interface AssetRecord {
+  id: string;
+  name: string;
+  nameVi: string;
+  type: 'illustration-image' | 'svg-scene' | '3d-environment' | 'character-pack' | 'audio';
+  topic: string;
+  level: EducationStage;
+  grade: GradeId | 'all';
+  lessonIds: string[];
+  path: string;
+  source: 'generated-local' | 'procedural-svg' | 'procedural-threejs' | 'teacher-upload';
+  license: string;
+  styleTier: VisualStyleTier;
+}
+
 export interface VocabItem {
   id: string;
   word: string;
@@ -53,6 +155,7 @@ export interface VocabItem {
   meaningVi: string;
   example: string;
   objectKey: string;
+  partOfSpeech?: string;
 }
 
 export interface SpeakingQuestion {
@@ -136,32 +239,41 @@ export interface InfoExchangeData {
   }>;
 }
 
+export type SceneThemeId =
+  | 'park'
+  | 'classroom'
+  | 'beach'
+  | 'kitchen'
+  | 'zoo'
+  | 'farm'
+  | 'museum'
+  | 'camping'
+  | 'market'
+  | 'livingroom'
+  | 'playground'
+  | 'street'
+  | 'festival'
+  | 'hospital'
+  | 'library'
+  | 'garden'
+  | 'bedroom'
+  | 'airport'
+  | 'mountain'
+  | 'cafe'
+  | 'smart-city'
+  | 'ai-lab'
+  | 'office-interview'
+  | 'heritage-museum'
+  | 'eco-tourism';
+
 export interface LessonIllustrationSpec {
-  sceneTheme:
-    | 'park'
-    | 'classroom'
-    | 'beach'
-    | 'kitchen'
-    | 'zoo'
-    | 'farm'
-    | 'museum'
-    | 'camping'
-    | 'market'
-    | 'livingroom'
-    | 'playground'
-    | 'street'
-    | 'festival'
-    | 'hospital'
-    | 'library'
-    | 'garden'
-    | 'bedroom'
-    | 'airport'
-    | 'mountain'
-    | 'cafe';
+  sceneTheme: SceneThemeId;
   customImageUrl?: string;
   heroImageUrl?: string;
+  styleTier?: VisualStyleTier;
   characterName: string;
   characterGender: 'boy' | 'girl';
+  characterRole?: CharacterRole;
   hairColor: string;
   shirtColor: string;
   secondaryColor: string;
@@ -194,7 +306,6 @@ export interface Lesson {
   teacherGuide: string[];
   assessmentCriteria: string[];
   recapTasks: string[];
-  // Part-specific interactive payloads
   hotspots?: SceneHotspot[];
   dragTasks?: DragObjectTask[];
   differences?: DifferenceItem[];
@@ -206,6 +317,166 @@ export interface Lesson {
   objectCards?: Array<{ id: string; label: string; objectKey: string; followUpQuestions: string[] }>;
   audioDataUrl?: string;
   timerSeconds?: number;
+}
+
+export interface GrammarPoint {
+  title: string;
+  formula: string;
+  explanationVi: string;
+  examples: string[];
+  commonMistake?: string;
+}
+
+export interface PracticeQuestion {
+  id: string;
+  type: 'mcq' | 'fill-blank' | 'rewrite' | 'listening-mcq' | 'reading-mcq';
+  skill: SkillType;
+  cognitiveLevel: CognitiveLevel;
+  prompt: string;
+  options?: string[];
+  answer: string;
+  acceptableAnswers?: string[];
+  explanationVi: string;
+}
+
+export interface CurriculumUnit {
+  id: string;
+  code: string; // e.g. G10-U1
+  stage: Exclude<EducationStage, 'cambridge'>;
+  grade: K12GradeId;
+  gradeNumber: number;
+  unitNumber: number;
+  title: string;
+  titleVi: string;
+  topic: string;
+  textbookAlignment: string; // e.g. "GDPT 2018 – Global Success (Học liệu bổ trợ)"
+  isSupplementary: boolean;
+  durationMinutes: number;
+  cefrTarget: string;
+  sceneTheme: SceneThemeId;
+  heroImage: string;
+  styleTier: VisualStyleTier;
+  objectives: string[];
+  vocabulary: VocabItem[];
+  pronunciation: {
+    focus: string;
+    ruleVi: string;
+    practiceWords: Array<{ word: string; phonetic: string; highlight: string }>;
+  };
+  grammar: GrammarPoint[];
+  listening: {
+    title: string;
+    script: string;
+    questions: PracticeQuestion[];
+  };
+  speaking: {
+    scenario: string;
+    roleplayRoles: [string, string];
+    prompts: SpeakingQuestion[];
+  };
+  reading: {
+    title: string;
+    passage: string;
+    questions: PracticeQuestion[];
+  };
+  writing: {
+    taskPrompt: string;
+    outlineHints: string[];
+    modelParagraph: string;
+    sentenceTransformations: Array<{
+      id: string;
+      original: string;
+      cue: string;
+      answer: string;
+      explanationVi: string;
+    }>;
+  };
+  virtualWorldEnvId?: string;
+  examPrepTag?: 'grade-9-entrance' | 'grade-12-national';
+}
+
+export interface VirtualWorldTask {
+  id: string;
+  type: 'place-object' | 'navigate' | 'speak-record' | 'arrange-layout' | 'dialogue-choice';
+  instructionEn: string;
+  instructionVi: string;
+  targetItemId?: string;
+  targetZoneId?: string;
+  targetPosition?: { x: number; y: number; z: number };
+  tolerance?: number;
+  expectedKeywords?: string[];
+  choices?: Array<{ id: string; text: string; isCorrect: boolean; feedbackVi: string }>;
+  hintEn: string;
+  modelAnswerEn: string;
+}
+
+export interface VirtualWorldEnv {
+  id: string;
+  index: number; // 1..30
+  nameEn: string;
+  nameVi: string;
+  stage: Exclude<EducationStage, 'cambridge'>;
+  grades: K12GradeId[];
+  unitReference: string;
+  styleTier: VisualStyleTier;
+  scenePreset:
+    | 'family-room'
+    | 'house-interior'
+    | 'classroom'
+    | 'zoo-park'
+    | 'kitchen-cafe'
+    | 'toy-shop'
+    | 'fashion-boutique'
+    | 'bedroom-routine'
+    | 'weather-park'
+    | 'transport-street'
+    | 'neighbourhood'
+    | 'shopping-mall'
+    | 'restaurant'
+    | 'fitness-clinic'
+    | 'traffic-junction'
+    | 'festival-square'
+    | 'eco-park'
+    | 'weather-station'
+    | 'future-transit'
+    | 'world-plaza'
+    | 'modern-family-home'
+    | 'airport-terminal'
+    | 'heritage-museum'
+    | 'climate-lab'
+    | 'future-city'
+    | 'ai-innovation-lab'
+    | 'career-expo'
+    | 'job-interview-office'
+    | 'asean-summit'
+    | 'ecotourism-bay';
+  heroImage: string;
+  supports3D: boolean;
+  objectiveVi: string;
+  narrationEn: string;
+  subtitleVi: string;
+  vocabulary: Array<{ word: string; phonetic: string; meaningVi: string }>;
+  tasks: VirtualWorldTask[];
+  skyColor: string;
+  groundColor: string;
+  accentColor: string;
+  isIndoor: boolean;
+}
+
+export interface QuestionBankItem {
+  id: string;
+  stage: EducationStage;
+  grade: GradeId;
+  unitCode: string;
+  skill: SkillType;
+  cognitiveLevel: CognitiveLevel;
+  questionType: 'mcq' | 'fill-blank' | 'rewrite' | 'speaking' | 'writing';
+  stem: string;
+  options?: string[];
+  answer: string;
+  explanationVi: string;
+  points: number;
+  examTag?: 'grade-9-entrance' | 'grade-12-national' | 'cambridge';
 }
 
 export interface Student {
@@ -226,6 +497,7 @@ export interface ClassroomGroup {
   id: string;
   name: string;
   level: CambridgeLevel;
+  grade?: GradeId;
   teacherName: string;
   schoolYear: string;
   createdAt: number;

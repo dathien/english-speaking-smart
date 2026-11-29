@@ -1236,6 +1236,21 @@ export const PresentationStudio: React.FC<PresentationStudioProps> = ({
                   {roomCode || '------'}
                 </p>
                 <p className="mt-2 text-sm text-teal-800">{remoteDetail || 'Quét QR bằng camera điện thoại để điều khiển.'}</p>
+
+                {/* Dual-window laptop test (uses real signaling/WebRTC, NOT fake BroadcastChannel) */}
+                <div className="mt-4 w-full flex flex-col gap-2">
+                  <a
+                    href={`${window.location.origin}/?mode=remote${roomCode ? `&room=${roomCode}` : ''}&laptopTest=1`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 px-4 py-2.5 text-sm font-bold text-white shadow-sm"
+                  >
+                    THỬ NGAY TRÊN MÁY TÍNH (2 cửa sổ thật)
+                  </a>
+                  <p className="text-xs text-slate-500">
+                    Mở cửa sổ Điều khiển từ xa ở tab thứ 2 và kết nối thật qua mã phòng {roomCode || '6 chữ số'} hoặc Offer/Answer WebRTC.
+                  </p>
+                </div>
               </div>
 
               <div className="space-y-4">

@@ -1,10 +1,12 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-display: "Plus Jakarta Sans", "Be Vietnam Pro", system-ui, sans-serif;
   --font-sans: "Be Vietnam Pro", "Plus Jakarta Sans", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
+  --color-navy-950: #091326;
   --color-navy-900: #0F1F3D;
   --color-navy-800: #162C53;
   --color-navy-700: #1E3A6D;
@@ -16,6 +18,13 @@
     font-family: var(--font-sans);
     font-size: 16px;
     scroll-behavior: smooth;
+    overflow-x: clip;
+  }
+
+  body {
+    overflow-x: clip;
+    font-size: 1rem;
+    line-height: 1.55;
   }
 
   h1, h2, h3, h4 {
@@ -24,7 +33,7 @@
   }
 
   button, a, input, select, textarea {
-    font-size: max(1rem, 16px);
+    font-size: max(0.9375rem, 15px);
   }
 }
 
@@ -48,6 +57,15 @@
 /* Tabular figures for timers, scores, and counts */
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Smooth touch-friendly horizontal sub-bars without visible ugliness */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 /* Respect reduced motion preferences */

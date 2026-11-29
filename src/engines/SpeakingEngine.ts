@@ -6,6 +6,7 @@
 export interface TTSOptions {
   rate?: number; // 0.75 | 1 | 1.25
   accent?: 'en-GB' | 'en-US';
+  lang?: 'en-GB' | 'en-US';
   onStart?: () => void;
   onEnd?: () => void;
   onError?: (reason: string) => void;
@@ -38,11 +39,12 @@ export function speakText(text: string, options: TTSOptions = {}): void {
 
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
+  const resolvedAccent = options.accent ?? options.lang ?? 'en-GB';
   utterance.rate = options.rate ?? 1;
-  utterance.lang = options.accent ?? 'en-GB';
+  utterance.lang = resolvedAccent;
 
   const { gb, us, all } = getEnglishVoices();
-  const preferredList = options.accent === 'en-US' ? us : gb;
+  const preferredList = resolvedAccent === 'en-US' ? us : gb;
   const selectedVoice = preferredList[0] || all[0];
   if (selectedVoice) {
     utterance.voice = selectedVoice;

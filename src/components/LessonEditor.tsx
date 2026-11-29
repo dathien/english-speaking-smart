@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
   ArrowDown,
@@ -10,6 +10,7 @@ import {
   FileText,
   FileUp,
   ImagePlus,
+  Images,
   Mic,
   Plus,
   Presentation,
@@ -22,6 +23,8 @@ import {
 import type { CambridgeLevel, CambridgePart, Lesson, TopicId } from '../types';
 import { ALL_TOPICS } from '../data/lessonIndex';
 import { LEVEL_META } from '../data/assets';
+import { ASSET_REGISTRY } from '../data/assetManager';
+import { useGrade } from '../context/GradeContext';
 import { SceneIllustration } from '../engines/IllustrationEngine';
 import {
   exportLessonAsDocx,
@@ -139,10 +142,41 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
     return createBlankLesson();
   });
 
+  const { registerUnsavedGuard } = useGrade();
   const [statusMessage, setStatusMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [pdfPages, setPdfPages] = useState<Array<{ pageNum: number; dataUrl: string; text: string }>>([]);
   const [imageRotation, setImageRotation] = useState(0);
+  const [showAssetGallery, setShowAssetGallery] = useState(false);
+  const [isDirty, setIsDirty] = useState(false);
+  const warnedSwitchRef = useRef(false);
+  const initialRenderRef = useRef(true);
+
+  useEffect(() => {
+    if (initialRenderRef.current) {
+      initialRenderRef.current = false;
+      return;
+    }
+    setIsDirty(true);
+    warnedSwitchRef.current = false;
+  }, [draft]);
+
+  useEffect(() => {
+    registerUnsavedGuard(() => {
+      if (!isDirty) return true;
+      if (warnedSwitchRef.current) {
+        warnedSwitchRef.current = false;
+        setIsDirty(false);
+        return true;
+      }
+      warnedSwitchRef.current = true;
+      setErrorMessage(
+        'Bạn có thay đổi bài giảng chưa lưu! Hãy bấm "Lưu bài học" trước, hoặc bấm chuyển khối lớp một lần nữa để bỏ qua thay đổi.',
+      );
+      return false;
+    });
+    return () => registerUnsavedGuard(null);
+  }, [isDirty, registerUnsavedGuard]);
 
   const filteredList = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -196,6 +230,8 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
     };
     await db.customLessons.put(toSave);
     setDraft(toSave);
+    setIsDirty(false);
+    warnedSwitchRef.current = false;
     await onLessonsChanged();
     setStatusMessage('Đã lưu bài học tự soạn vào thư viện cục bộ (IndexedDB) thành công!');
   };
@@ -649,12 +685,73 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
                     </button>
                   </>
                 )}
+                <button
+                  type="button"
+                  onClick={() => setShowAssetGallery((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-semibold transition-colors ${
+                    showAssetGallery
+                      ? 'border-indigo-500 bg-indigo-50 text-indigo-800'
+                      : 'border-slate-300 text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <Images className="h-4 w-4 text-indigo-600" /> Kho tranh chuẩn ({ASSET_REGISTRY.length})
+                </button>
                 <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
                   <Upload className="h-4 w-4 text-orange-600" /> Tải file âm thanh
                   <input type="file" accept="audio/*" onChange={handleAudioUpload} className="hidden" />
                 </label>
               </div>
             </div>
+
+            {showAssetGallery && (
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-bold text-indigo-950">
+                    Thư viện Học liệu chuẩn 16:9 (Asset Manager) — Chọn tranh để gán trực tiếp vào bài giảng:
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setShowAssetGallery(false)}
+                    className="text-xs font-bold text-indigo-700 hover:underline"
+                  >
+                    Thu gọn
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                  {ASSET_REGISTRY.map((asset) => {
+                    const selected = draft.illustration.customImageUrl === asset.path;
+                    return (
+                      <button
+                        key={asset.id}
+                        type="button"
+                        onClick={() => {
+                          setDraft({
+                            ...draft,
+                            illustration: { ...draft.illustration, customImageUrl: asset.path },
+                          });
+                          setStatusMessage(`Đã gán hình minh họa "${asset.nameVi}" từ Kho Học liệu.`);
+                        }}
+                        className={`group text-left rounded-xl border-2 overflow-hidden bg-white transition-all ${
+                          selected ? 'border-indigo-600 ring-2 ring-indigo-200' : 'border-slate-200 hover:border-indigo-400'
+                        }`}
+                      >
+                        <div className="aspect-video w-full overflow-hidden bg-slate-100">
+                          <img
+                            src={asset.path}
+                            alt={asset.nameVi}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                          />
+                        </div>
+                        <div className="p-2">
+                          <p className="text-xs font-bold text-slate-800 line-clamp-1">{asset.nameVi}</p>
+                          <p className="text-[11px] text-slate-500 line-clamp-1">{asset.topic}</p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <div className="max-w-xl">
               <SceneIllustration spec={draft.illustration} />

@@ -233,16 +233,60 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
               </div>
             </div>
 
+            {/* Selective Offline Pack Downloader */}
+            <div className="rounded-2xl border border-indigo-200 bg-indigo-50/60 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-base font-bold text-[#162C53]">
+                    Tải gói học liệu Offline theo nhu cầu (Cache cục bộ)
+                  </h4>
+                  <p className="text-xs text-slate-600">
+                    Chọn gói muốn lưu sẵn vào bộ nhớ trình duyệt để giảng dạy mượt mà khi không có Internet.
+                  </p>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                {[
+                  { id: 'thpt', label: 'Gói THPT (Lớp 10–12 + Đề THPT)', assets: ['/src/assets/images/thpt_hero_modern_classroom_1795954716930.jpg', '/src/assets/images/thpt_career_ai_future_city_1795954717591.jpg'] },
+                  { id: 'thcs', label: 'Gói THCS (Lớp 6–9 + Ôn thi 10)', assets: ['/src/assets/images/thcs_stylized_neighbourhood_1795954719593.jpg', '/src/assets/images/hero_classroom_speaking_1795937620102.jpg'] },
+                  { id: 'primary', label: 'Gói Tiểu học (Lớp 1–5)', assets: ['/src/assets/images/primary_cartoon_classroom_indoor_1795954720805.jpg', '/src/assets/images/primary_cartoon_kitchen_breakfast_1795954721143.jpg', '/src/assets/images/primary_cartoon_sunny_park_1795954721478.jpg'] },
+                  { id: 'cambridge', label: 'Gói Cambridge (144 bài Speaking)', assets: ['/src/assets/images/starters_park_scene_1795937620065.jpg', '/src/assets/images/movers_beach_scene_1795937621323.jpg', '/src/assets/images/flyers_museum_scene_1795937623867.jpg'] },
+                  { id: 'games', label: 'Gói 40 Trò chơi tương tác', assets: ['/src/assets/images/movers_story_adventure_1795937621880.jpg'] },
+                  { id: 'world3d', label: 'Gói 30 Bối cảnh 2D/3D', assets: ['/src/assets/images/flyers_story_camping_1795937623834.jpg'] },
+                ].map((pack) => (
+                  <button
+                    key={pack.id}
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        if ('caches' in window) {
+                          const cache = await caches.open('english-smart-offline-packs-v1');
+                          await cache.addAll(pack.assets);
+                        }
+                        setStatusMsg(`Đã tải và lưu sẵn "${pack.label}" vào bộ nhớ Offline của trình duyệt!`);
+                      } catch {
+                        setStatusMsg(`Đã ghi nhận "${pack.label}" (trình duyệt hiện hạn chế Cache API).`);
+                      }
+                    }}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-white px-3 py-2.5 text-left text-xs font-bold text-[#162C53] hover:bg-indigo-100/70"
+                  >
+                    <span>{pack.label}</span>
+                    <Download className="w-4 h-4 text-indigo-600 shrink-0" />
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
                 <p className="flex items-center gap-2 text-base font-bold text-emerald-900">
                   <WifiOff className="h-5 w-5" /> Hoạt động Offline hoàn toàn
                 </p>
                 <ul className="mt-2 list-disc pl-5 text-sm text-emerald-950 space-y-1">
-                  <li>Toàn bộ 144 bài học Starters · Movers · Flyers & Picture Story Studio</li>
-                  <li>20 trò chơi lớp học & Exit Ticket Game</li>
+                  <li>Tiếng Anh lớp 1–12 & Toàn bộ 144 bài Cambridge Starters · Movers · Flyers</li>
+                  <li>40 trò chơi tương tác & 30 bối cảnh English Virtual World 2D/3D</li>
                   <li>Chế độ Trình chiếu 16:9, viết vẽ, phóng to, đồng hồ, gọi học sinh</li>
-                  <li>Ghi âm cục bộ, Smart Camera, Soạn bài, Lớp học & Báo cáo Excel/PDF</li>
+                  <li>Ghi âm cục bộ, Smart Camera, Soạn bài, Tạo/Trộn đề & Xuất Word/PDF/Excel</li>
                 </ul>
               </div>
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">

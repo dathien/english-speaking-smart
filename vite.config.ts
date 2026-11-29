@@ -110,8 +110,7 @@ export default defineConfig(() => {
       },
     },
     server: {
-      hmr: process.env.DISABLE_HMR !== 'true',
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      ...(process.env.DISABLE_HMR === 'true' ? { hmr: false as const, watch: null } : {}),
     },
   };
 });

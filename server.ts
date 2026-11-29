@@ -434,6 +434,8 @@ async function startServer() {
       server: {
         middlewareMode: true,
         hmr: disableHmr ? false : { server },
+        ws: { server },
+        watch: disableHmr ? null : {},
       },
       appType: 'spa',
     });

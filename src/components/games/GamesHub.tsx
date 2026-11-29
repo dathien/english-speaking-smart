@@ -9,11 +9,15 @@ import {
   RotateCcw,
   Star,
   Users,
+  X,
 } from 'lucide-react';
 import type { CambridgeLevel, Lesson } from '../../types';
+import { useGrade } from '../../context/GradeContext';
 import { GAMES_CATALOG, type GameMetadata } from './GameDatasets';
 import { CoreGamesSetA } from './CoreGamesSetA';
 import { CoreGamesSetB } from './CoreGamesSetB';
+import { CoreGamesSetC } from './CoreGamesSetC';
+import { CoreGamesSetD } from './CoreGamesSetD';
 
 interface GamesHubProps {
   allLessons: Lesson[];
@@ -21,9 +25,13 @@ interface GamesHubProps {
 }
 
 export const GamesHub: React.FC<GamesHubProps> = ({ allLessons, initialLevel = 'starters' }) => {
+  const { stage, grade, markGameCompleted } = useGrade();
   const [selectedGame, setSelectedGame] = useState<GameMetadata | null>(null);
-  const [level, setLevel] = useState<CambridgeLevel>(initialLevel);
+  const [level, setLevel] = useState<CambridgeLevel>(
+    grade === 'starters' || grade === 'movers' || grade === 'flyers' ? grade : initialLevel,
+  );
   const [categoryFilter, setCategoryFilter] = useState<'all' | GameMetadata['category']>('all');
+  const [stageOnly, setStageOnly] = useState(false);
   const [playMode, setPlayMode] = useState<'individual' | 'teams'>('individual');
   const [scoreA, setScoreA] = useState(0);
   const [scoreB, setScoreB] = useState(0);
@@ -38,10 +46,13 @@ export const GamesHub: React.FC<GamesHubProps> = ({ allLessons, initialLevel = '
   const stageRef = useRef<HTMLDivElement | null>(null);
   const timerRef = useRef<number | null>(null);
 
-  const filteredGames = useMemo(
-    () => (categoryFilter === 'all' ? GAMES_CATALOG : GAMES_CATALOG.filter((g) => g.category === categoryFilter)),
-    [categoryFilter]
-  );
+  const filteredGames = useMemo(() => {
+    return GAMES_CATALOG.filter((g) => {
+      if (categoryFilter !== 'all' && g.category !== categoryFilter) return false;
+      if (stageOnly && !g.stages.includes(stage)) return false;
+      return true;
+    });
+  }, [categoryFilter, stageOnly, stage]);
 
   const sampleLesson = useMemo(() => {
     const levelLessons = allLessons.filter((l) => l.level === level);
@@ -54,7 +65,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({ allLessons, initialLevel = '
         .split(/\r?\n/)
         .map((s) => s.trim())
         .filter(Boolean),
-    [customContentText]
+    [customContentText],
   );
 
   const toggleTimer = () => {
@@ -96,11 +107,18 @@ export const GamesHub: React.FC<GamesHubProps> = ({ allLessons, initialLevel = '
     }
   };
 
+  const handleAward = (team: 'A' | 'B', delta: number, msg: string) => {
+    if (team === 'A') setScoreA((s) => s + delta);
+    else setScoreB((s) => s + delta);
+    setFeedback(msg);
+    if (selectedGame) markGameCompleted(selectedGame.slug);
+  };
+
   // Active Game Arena
   if (selectedGame) {
     return (
-      <div ref={stageRef} className="space-y-5 rounded-xl bg-[#FAF9F6] p-1 sm:p-2">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
+      <div ref={stageRef} className="space-y-5 rounded-2xl bg-[#FAF9F6] dark:bg-slate-950 p-2 sm:p-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -108,49 +126,52 @@ export const GamesHub: React.FC<GamesHubProps> = ({ allLessons, initialLevel = '
                 if (timerRef.current) window.clearInterval(timerRef.current);
                 setSelectedGame(null);
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-base font-semibold text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-sm font-semibold text-slate-700 dark:text-slate-100 hover:bg-slate-50 whitespace-nowrap"
             >
-              <ArrowLeft className="h-5 w-5" /> 20 Trò chơi
+              <ArrowLeft className="h-4 w-4" /> 40 Trò chơi
             </button>
             <div>
-              <p className="text-sm font-semibold text-teal-800">Trò chơi #{selectedGame.id} / 20</p>
-              <h1 className="text-2xl font-bold text-[#162C53]">
+              <p className="text-xs font-bold uppercase tracking-wider text-teal-700 dark:text-teal-400">
+                Trò chơi #{selectedGame.id} / 40
+              </p>
+              <h1 className="text-2xl font-bold text-[#162C53] dark:text-white">
                 {selectedGame.nameEn} – {selectedGame.nameVi}
               </h1>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Level Switcher */}
-            <div className="flex rounded-lg border border-slate-300 bg-white p-0.5">
-              {(['starters', 'movers', 'flyers'] as const).map((lvl) => (
-                <button
-                  key={lvl}
-                  type="button"
-                  onClick={() => setLevel(lvl)}
-                  className={`rounded-md px-3 py-1.5 text-sm font-bold capitalize ${
-                    level === lvl ? 'bg-[#162C53] text-white' : 'text-slate-700'
-                  }`}
-                >
-                  {lvl}
-                </button>
-              ))}
-            </div>
+            {selectedGame.id <= 20 && (
+              <div className="flex rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5">
+                {(['starters', 'movers', 'flyers'] as const).map((lvl) => (
+                  <button
+                    key={lvl}
+                    type="button"
+                    onClick={() => setLevel(lvl)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold capitalize ${
+                      level === lvl ? 'bg-[#162C53] text-white' : 'text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    {lvl}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {selectedGame.supportsTeams && (
               <button
                 type="button"
                 onClick={() => setPlayMode((m) => (m === 'individual' ? 'teams' : 'individual'))}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 whitespace-nowrap"
               >
-                <Users className="h-4 w-4" /> {playMode === 'individual' ? 'Chế độ Cá nhân' : 'Chế độ 2 Đội'}
+                <Users className="h-4 w-4" /> {playMode === 'individual' ? 'Cá nhân' : '2 Đội'}
               </button>
             )}
 
             <button
               type="button"
               onClick={() => setShowEditor((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 whitespace-nowrap"
             >
               <Edit3 className="h-4 w-4" /> Sửa nội dung
             </button>
@@ -158,7 +179,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({ allLessons, initialLevel = '
             <button
               type="button"
               onClick={handleResetGame}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 whitespace-nowrap"
             >
               <RotateCcw className="h-4 w-4" /> Làm lại
             </button>
@@ -166,44 +187,44 @@ export const GamesHub: React.FC<GamesHubProps> = ({ allLessons, initialLevel = '
             <button
               type="button"
               onClick={() => void handleToggleFullscreen()}
-              className="rounded-lg border border-slate-300 bg-white p-2 text-slate-700"
+              className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 text-slate-700 dark:text-slate-200"
               aria-label="Toàn màn hình"
             >
-              {isFullscreen ? <Minimize2 className="h-5 w-5" /> : <Maximize2 className="h-5 w-5" />}
+              {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
             </button>
           </div>
         </div>
 
-        {/* Rules, Teacher Guide, Timer & Scoreboard Strip */}
+        {/* Rules, Teacher Guide, Timer & Scoreboard */}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          <div className="rounded-xl border border-slate-200 bg-white p-4 lg:col-span-7">
-            <p className="text-base text-slate-900">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 lg:col-span-7">
+            <p className="text-[15px] text-slate-900 dark:text-slate-100">
               <strong>Luật chơi:</strong> {selectedGame.rules}
             </p>
-            <p className="mt-1 text-sm text-teal-800">
+            <p className="mt-1 text-sm text-teal-800 dark:text-teal-400">
               <strong>Gợi ý giáo viên:</strong> {selectedGame.teacherGuide}
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 lg:col-span-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 lg:col-span-5">
             <div className="flex items-center gap-2">
               <Clock className="h-5 w-5 text-orange-600" />
-              <span className="font-mono text-xl font-bold tabular-nums text-[#162C53]">{timerSec}s</span>
+              <span className="font-mono text-xl font-bold tabular-nums text-[#162C53] dark:text-white">{timerSec}s</span>
               <button
                 type="button"
                 onClick={toggleTimer}
-                className="rounded-lg bg-slate-100 px-3 py-1 text-sm font-semibold text-slate-800 hover:bg-slate-200"
+                className="rounded-lg bg-slate-100 dark:bg-slate-800 px-3 py-1 text-sm font-semibold text-slate-800 dark:text-slate-100"
               >
                 {timerOn ? 'Dừng' : 'Chạy'}
               </button>
             </div>
             <div className="flex items-center gap-3">
-              <span className="inline-flex items-center gap-1 font-mono text-lg font-extrabold tabular-nums text-amber-600">
+              <span className="inline-flex items-center gap-1 font-mono text-lg font-extrabold tabular-nums text-amber-600 dark:text-amber-400">
                 <Star className="h-5 w-5 fill-amber-400 text-amber-500" />
                 {playMode === 'teams' ? `Đội A: ${scoreA}` : `${scoreA} sao`}
               </span>
               {playMode === 'teams' && (
-                <span className="inline-flex items-center gap-1 font-mono text-lg font-extrabold tabular-nums text-blue-700">
+                <span className="inline-flex items-center gap-1 font-mono text-lg font-extrabold tabular-nums text-blue-700 dark:text-blue-400">
                   <Star className="h-5 w-5 fill-blue-400 text-blue-500" /> Đội B: {scoreB}
                 </span>
               )}
@@ -212,22 +233,22 @@ export const GamesHub: React.FC<GamesHubProps> = ({ allLessons, initialLevel = '
         </div>
 
         {showEditor && (
-          <div className="rounded-xl border border-teal-200 bg-teal-50 p-4">
-            <label className="block text-base font-bold text-teal-950">
-              Trình chỉnh sửa nội dung trò chơi (nhập mỗi từ hoặc câu hỏi trên 1 dòng để thay dữ liệu mặc định):
+          <div className="rounded-2xl border border-teal-200 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/40 p-4">
+            <label className="block text-sm font-bold text-teal-950 dark:text-teal-200">
+              Trình chỉnh sửa câu hỏi / từ vựng trò chơi (nhập mỗi dòng 1 mục):
             </label>
             <textarea
               rows={3}
               value={customContentText}
               onChange={(e) => setCustomContentText(e.target.value)}
-              placeholder="Ví dụ:&#10;elephant&#10;umbrella&#10;What is your favourite hobby?"
-              className="mt-2 w-full rounded-lg border border-teal-300 bg-white p-3 text-base"
+              placeholder="Ví dụ:&#10;renewable energy&#10;carbon footprint&#10;What makes a city livable?"
+              className="mt-2 w-full rounded-xl border border-teal-300 dark:border-teal-700 bg-white dark:bg-slate-900 p-3 text-sm text-slate-900 dark:text-white"
             />
           </div>
         )}
 
         {feedback && (
-          <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-base font-semibold text-emerald-950">
+          <div className="rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-3 text-sm font-semibold text-emerald-950 dark:text-emerald-200">
             {feedback}
           </div>
         )}
@@ -239,63 +260,98 @@ export const GamesHub: React.FC<GamesHubProps> = ({ allLessons, initialLevel = '
               level={level}
               customItems={customItems}
               sampleLesson={sampleLesson}
-              onAwardPoint={(team, delta, msg) => {
-                if (team === 'A') setScoreA((s) => s + delta);
-                else setScoreB((s) => s + delta);
-                setFeedback(msg);
-              }}
+              onAwardPoint={handleAward}
             />
-          ) : (
+          ) : selectedGame.id <= 20 ? (
             <CoreGamesSetB
               gameId={selectedGame.id}
               level={level}
               customItems={customItems}
               sampleLesson={sampleLesson}
-              onAwardPoint={(team, delta, msg) => {
-                if (team === 'A') setScoreA((s) => s + delta);
-                else setScoreB((s) => s + delta);
-                setFeedback(msg);
-              }}
+              onAwardPoint={handleAward}
             />
+          ) : selectedGame.id <= 30 ? (
+            <CoreGamesSetC gameId={selectedGame.id} stage={stage} onAwardPoint={handleAward} />
+          ) : (
+            <CoreGamesSetD gameId={selectedGame.id} stage={stage} onAwardPoint={handleAward} />
           )}
         </div>
       </div>
     );
   }
 
-  // 20-Games Directory
+  // 40-Games Directory
+  const hasFilters = categoryFilter !== 'all' || stageOnly;
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-4">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
         <div>
-          <h1 className="text-3xl font-bold text-[#162C53]">20 Trò chơi tiếng Anh tương tác</h1>
-          <p className="mt-1 text-base text-slate-600">
-            Đủ 20 cơ chế chơi khác biệt, hỗ trợ dữ liệu Starters · Movers · Flyers, chế độ cá nhân/đội nhóm, toàn màn hình và chỉnh sửa nội dung.
+          <p className="text-xs font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-400">
+            Đồng bộ theo cấp học & khối lớp · Chế độ cá nhân / 2 đội · Chỉnh sửa câu hỏi trực tiếp
+          </p>
+          <h1 className="mt-1 text-2xl sm:text-3xl font-extrabold text-[#162C53] dark:text-white">
+            40 Trò chơi tiếng Anh tương tác
+          </h1>
+          <p className="mt-1 text-[15px] text-slate-600 dark:text-slate-300">
+            Đủ 40 cơ chế chơi khác biệt cho Tiểu học, THCS, THPT và Cambridge Speaking – không trùng lặp.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {(
-            [
-              ['all', 'Tất cả (20)'],
-              ['speaking', 'Speaking'],
-              ['vocabulary', 'Từ vựng'],
-              ['story', 'Kể chuyện'],
-              ['classroom', 'Lớp học'],
-            ] as const
-          ).map(([cat, label]) => (
+          <button
+            type="button"
+            onClick={() => setStageOnly((v) => !v)}
+            className={`rounded-xl px-3.5 py-2 text-sm font-semibold border whitespace-nowrap ${
+              stageOnly
+                ? 'bg-teal-700 border-teal-700 text-white'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
+            }`}
+          >
+            {stageOnly ? 'Đang lọc theo cấp đang chọn' : 'Lọc theo cấp đang chọn'}
+          </button>
+
+          {hasFilters && (
             <button
-              key={cat}
               type="button"
-              onClick={() => setCategoryFilter(cat)}
-              className={`rounded-lg px-3.5 py-2 text-base font-semibold ${
-                categoryFilter === cat ? 'bg-[#162C53] text-white' : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
+              onClick={() => {
+                setCategoryFilter('all');
+                setStageOnly(false);
+              }}
+              className="inline-flex items-center gap-1 rounded-xl px-3.5 py-2 text-sm font-semibold text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 whitespace-nowrap"
             >
-              {label}
+              <X className="w-4 h-4" /> Xóa các bộ lọc đang áp dụng
             </button>
-          ))}
+          )}
         </div>
+      </div>
+
+      {/* Category Filter Strip */}
+      <div className="flex flex-wrap items-center gap-2">
+        {(
+          [
+            ['all', 'Tất cả (40)'],
+            ['speaking', 'Speaking & Tranh biện'],
+            ['vocabulary', 'Từ vựng & Idioms'],
+            ['grammar', 'Ngữ pháp & Viết lại câu'],
+            ['exam-prep', 'Ôn thi 10 & THPT'],
+            ['story', 'Kể chuyện'],
+            ['classroom', 'Lớp học sôi động'],
+          ] as const
+        ).map(([cat, label]) => (
+          <button
+            key={cat}
+            type="button"
+            onClick={() => setCategoryFilter(cat)}
+            className={`rounded-xl px-3.5 py-2 text-sm font-semibold whitespace-nowrap ${
+              categoryFilter === cat
+                ? 'bg-indigo-700 text-white'
+                : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -309,18 +365,20 @@ export const GamesHub: React.FC<GamesHubProps> = ({ allLessons, initialLevel = '
               setScoreB(0);
               setFeedback('');
             }}
-            className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 text-left transition hover:border-orange-500 hover:shadow-sm"
+            className="flex flex-col justify-between rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 text-left transition hover:border-indigo-500 hover:shadow-md"
           >
             <div>
-              <div className="flex items-center justify-between text-sm font-semibold text-teal-800">
-                <span>Game {String(game.id).padStart(2, '0')}</span>
-                <Gamepad2 className="h-5 w-5 text-orange-600" />
+              <div className="flex items-center justify-between text-xs font-bold text-teal-700 dark:text-teal-400">
+                <span>Game {String(game.id).padStart(2, '0')} / 40</span>
+                <Gamepad2 className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
               </div>
-              <h3 className="mt-2 text-xl font-bold text-[#162C53]">{game.nameEn}</h3>
-              <p className="text-base font-medium text-slate-700">{game.nameVi}</p>
-              <p className="mt-2 text-sm text-slate-600">{game.rules}</p>
+              <h3 className="mt-2 text-[17.5px] font-bold text-slate-900 dark:text-white">{game.nameEn}</h3>
+              <p className="text-[15px] font-medium text-indigo-700 dark:text-indigo-400">{game.nameVi}</p>
+              <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 line-clamp-2">{game.rules}</p>
             </div>
-            <span className="mt-4 inline-block text-base font-bold text-orange-700">Chơi ngay →</span>
+            <span className="mt-4 inline-block text-sm font-bold text-indigo-700 dark:text-indigo-400">
+              Chơi ngay →
+            </span>
           </button>
         ))}
       </div>

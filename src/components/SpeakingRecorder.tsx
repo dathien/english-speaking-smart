@@ -31,6 +31,8 @@ interface SpeakingRecorderProps {
   studentName?: string;
   defaultRate?: number;
   defaultAccent?: 'en-GB' | 'en-US';
+  rate?: number;
+  accent?: 'en-GB' | 'en-US';
   onRecordingSaved?: (recording: SavedRecording) => void;
 }
 
@@ -41,8 +43,10 @@ export const SpeakingRecorder: React.FC<SpeakingRecorderProps> = ({
   modelAnswer,
   studentId,
   studentName,
-  defaultRate = 1,
-  defaultAccent = 'en-GB',
+  rate: initialRate,
+  accent: initialAccent,
+  defaultRate = initialRate ?? 1,
+  defaultAccent = initialAccent ?? 'en-GB',
   onRecordingSaved,
 }) => {
   const [rate, setRate] = useState<number>(defaultRate);
