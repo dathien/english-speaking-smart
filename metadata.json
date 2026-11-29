@@ -1,0 +1,6 @@
+{
+  "name": "ENGLISH SPEAKING SMART",
+  "description": "Cambridge Starters · Movers · Flyers – Interactive Speaking, Classroom Games & Smart Presentation.",
+  "requestFramePermissions": ["microphone", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

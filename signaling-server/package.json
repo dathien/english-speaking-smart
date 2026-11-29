@@ -1,0 +1,13 @@
+{
+  "name": "english-speaking-smart-signaling",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Optional standalone WebSocket signaling server for ENGLISH SPEAKING SMART Classroom Remote.",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
