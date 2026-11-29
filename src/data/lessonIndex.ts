@@ -52,10 +52,14 @@ export function getLessonsByLevelAndPart(
 }
 
 export function getLessonStats(allLessons: Lesson[]) {
-  const byLevel = {
+  const byLevel: Record<CambridgeLevel, number> = {
     starters: allLessons.filter((l) => l.level === 'starters').length,
     movers: allLessons.filter((l) => l.level === 'movers').length,
     flyers: allLessons.filter((l) => l.level === 'flyers').length,
+    ket: allLessons.filter((l) => l.level === 'ket').length,
+    pet: allLessons.filter((l) => l.level === 'pet').length,
+    fce: allLessons.filter((l) => l.level === 'fce').length,
+    cae: allLessons.filter((l) => l.level === 'cae').length,
   };
   return {
     total: allLessons.length,

@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { Award, CheckCircle2, Volume2 } from 'lucide-react';
-import type { EducationStage } from '../../types';
+import type { CambridgeLevel } from '../../types';
 import { speakText } from '../../engines/SpeakingEngine';
 
 interface CoreGamesSetDProps {
   gameId: number; // 31..40
-  stage: EducationStage;
+  level: CambridgeLevel;
   onAwardPoint: (team: 'A' | 'B', delta: number, msg: string) => void;
 }
 
@@ -49,10 +49,10 @@ const CAREER_PITCH_PROMPTS = [
   'Describe a school project you are proud of and what you learned from it.',
 ];
 
-const EXAM_10_12_QUIZ = [
-  { tag: 'Thi vào 10', q: 'The artisan showed us how ___ traditional bamboo baskets.', options: ['to weave', 'weaving', 'weave', 'woven'], answer: 'to weave' },
-  { tag: 'Thi THPT', q: 'While she ___ her graduation thesis, she won an ASEAN youth fellowship.', options: ['was writing', 'writes', 'has written', 'will write'], answer: 'was writing' },
-  { tag: 'Eco-City', q: 'Which energy source is 100% renewable and produces zero exhaust?', options: ['Solar & wind power', 'Coal burning', 'Diesel fuel', 'Heavy oil'], answer: 'Solar & wind power' },
+const CAMBRIDGE_SPRINT_QUIZ = [
+  { tag: 'A2 KET / B1 PET', q: 'The artisan showed us how ___ traditional bamboo baskets.', options: ['to weave', 'weaving', 'weave', 'woven'], answer: 'to weave' },
+  { tag: 'B2 FCE / C1 CAE', q: 'While she ___ her research paper, she received an international fellowship.', options: ['was writing', 'writes', 'has written', 'will write'], answer: 'was writing' },
+  { tag: 'Cambridge Eco-City', q: 'Which energy source is 100% renewable and produces zero exhaust?', options: ['Solar & wind power', 'Coal burning', 'Diesel fuel', 'Heavy oil'], answer: 'Solar & wind power' },
 ];
 
 const PRESENTATION_OPENERS = [
@@ -207,7 +207,7 @@ export const CoreGamesSetD: React.FC<CoreGamesSetDProps> = ({ gameId, onAwardPoi
     const checkOrder = () => {
       if (essayOrder.join('-') === CORRECT_ESSAY_ORDER.join('-')) {
         setMsg('Tuyệt vời! Bố cục đoạn văn học thuật hoàn toàn mạch lạc (Topic -> First -> Second -> Conclusion).');
-        onAwardPoint('A', 3, 'Sắp xếp đoạn văn THPT chuẩn xác (+3 sao)');
+        onAwardPoint('A', 3, 'Sắp xếp đoạn văn Cambridge Writing chuẩn xác (+3 sao)');
       } else {
         setMsg('Thứ tự chưa chuẩn. Gợi ý: Mở đoạn (Designing green cities...) -> First -> Second -> In conclusion.');
       }
@@ -318,8 +318,8 @@ export const CoreGamesSetD: React.FC<CoreGamesSetDProps> = ({ gameId, onAwardPoi
     );
   }
 
-  // Games 36, 37, 38: Eco-City Quiz Rally / Exam 10 Sprint / Exam 12 Mock Blitz
-  const quiz = EXAM_10_12_QUIZ[idx % EXAM_10_12_QUIZ.length];
+  // Games 36, 37, 38: Cambridge Topic Quiz / KET-PET Sprint / FCE-CAE Blitz
+  const quiz = CAMBRIDGE_SPRINT_QUIZ[idx % CAMBRIDGE_SPRINT_QUIZ.length];
   return (
     <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4">
       <p className="text-xs font-bold uppercase text-teal-700 dark:text-teal-400">{quiz.tag}</p>

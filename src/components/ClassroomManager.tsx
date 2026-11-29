@@ -27,7 +27,7 @@ import type {
   Student,
   UserRole,
 } from '../types';
-import { LEVEL_META, RUBRIC_LEVELS, RUBRIC_VI_MAP } from '../data/assets';
+import { CAMBRIDGE_LEVELS_ORDER, LEVEL_META, RUBRIC_LEVELS, RUBRIC_VI_MAP } from '../data/assets';
 import { db } from '../engines/StorageEngine';
 import {
   exportClassReportExcel,
@@ -450,9 +450,11 @@ export const ClassroomManager: React.FC<ClassroomManagerProps> = ({ role, allLes
             onChange={(e) => setNewClassLevel(e.target.value as CambridgeLevel)}
             className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-base"
           >
-            <option value="starters">Starters</option>
-            <option value="movers">Movers</option>
-            <option value="flyers">Flyers</option>
+            {CAMBRIDGE_LEVELS_ORDER.map((lv) => (
+              <option key={lv} value={lv}>
+                {LEVEL_META[lv].shortName} ({LEVEL_META[lv].cefr})
+              </option>
+            ))}
           </select>
           <button
             type="submit"

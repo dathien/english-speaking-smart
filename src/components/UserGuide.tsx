@@ -18,10 +18,10 @@ import { speakText } from '../engines/SpeakingEngine';
 const GUIDE_SECTIONS: Array<{ id: number; title: string; steps: string[] }> = [
   {
     id: 1,
-    title: '1. Tổng quan hệ thống ENGLISH SPEAKING SMART',
+    title: '1. Tổng quan hệ thống ENGLISH SMART – Cambridge English',
     steps: [
       'Ứng dụng phục vụ 3 vai trò: Giáo viên, Học sinh và Phụ huynh ngay trên máy tính, máy tính bảng và điện thoại mà không cần nhập API Key hay đăng nhập bắt buộc.',
-      'Toàn bộ 144 bài giảng Cambridge (48 Starters, 48 Movers, 48 Flyers) cùng 20 trò chơi tương tác đều hoạt động mượt mà kể cả khi phòng học không có Internet.',
+      'Hỗ trợ đầy đủ 7 cấp độ Cambridge từ Pre A1 Starters đến C1 Advanced (Starters, Movers, Flyers, KET, PET, FCE, CAE) với 30 chủ đề học tập, 312 bộ Speaking, 30 môi trường 2D/3D và 40 trò chơi tương tác hoạt động mượt mà cả khi Offline.',
     ],
   },
   {

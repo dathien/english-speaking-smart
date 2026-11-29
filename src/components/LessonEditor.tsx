@@ -20,11 +20,11 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import type { CambridgeLevel, CambridgePart, Lesson, TopicId } from '../types';
-import { ALL_TOPICS } from '../data/lessonIndex';
-import { LEVEL_META } from '../data/assets';
+import type { CambridgeLevel, CambridgePart, Lesson } from '../types';
+import { CAMBRIDGE_30_TOPICS } from '../data/cambridgeCurriculumData';
+import { CAMBRIDGE_LEVELS_ORDER, LEVEL_META } from '../data/assets';
 import { ASSET_REGISTRY } from '../data/assetManager';
-import { useGrade } from '../context/GradeContext';
+import { useCambridge } from '../context/CambridgeContext';
 import { SceneIllustration } from '../engines/IllustrationEngine';
 import {
   exportLessonAsDocx,
@@ -43,24 +43,30 @@ interface LessonEditorProps {
   onPresentLesson: (lesson: Lesson) => void;
 }
 
-function createBlankLesson(): Lesson {
+function createBlankLesson(defaultLevel: CambridgeLevel = 'pet'): Lesson {
   const now = Date.now();
   return {
     id: `custom-${now}`,
+    programId: 'cambridge-english',
     code: `CUSTOM-${String(now).slice(-4)}`,
-    title: 'My Custom Cambridge Speaking Lesson',
-    titleVi: 'Bài giảng luyện nói tự soạn',
-    level: 'starters',
+    title: 'My Custom Cambridge Lesson',
+    titleVi: 'Bài giảng Cambridge giáo viên tự tạo',
+    level: defaultLevel,
+    cefrLevel: LEVEL_META[defaultLevel].cefr,
     part: 1,
-    partLabel: LEVEL_META.starters.parts[1].title,
-    topic: 'School',
+    partLabel: LEVEL_META[defaultLevel].parts[1].title,
+    topic: CAMBRIDGE_30_TOPICS[0].topicEn,
     durationMinutes: 30,
     objectives: [
       'Nhận diện và phát âm chính xác từ vựng chủ đề bài học.',
-      'Trả lời trọn câu các câu hỏi theo chuẩn Cambridge Speaking.',
+      'Trả lời trọn câu các câu hỏi theo chuẩn Cambridge English.',
     ],
     isOfficialExamFormat: true,
+    materialCategory: 'original-practice',
     isCustom: true,
+    originType: 'teacher-created',
+    version: 1,
+    createdAt: now,
     updatedAt: now,
     illustration: {
       sceneTheme: 'classroom',
@@ -124,6 +130,7 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
   onPreviewLesson,
   onPresentLesson,
 }) => {
+  const { level: currentCambridgeLevel, registerUnsavedGuard } = useCambridge();
   const [search, setSearch] = useState('');
   const [levelFilter, setLevelFilter] = useState<'all' | CambridgeLevel>('all');
   const [draft, setDraft] = useState<Lesson>(() => {
@@ -133,16 +140,16 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
         : {
             ...structuredClone(initialLesson),
             id: `custom-${Date.now()}`,
-            code: `${initialLesson.code}-COPY`,
-            title: `${initialLesson.title} (My Copy)`,
+            code: `${initialLesson.code}-EDIT`,
+            title: `${initialLesson.title} (Giáo viên chỉnh sửa)`,
             isCustom: true,
+            originType: 'teacher-edited',
+            version: (initialLesson.version || 1) + 1,
             updatedAt: Date.now(),
           };
     }
-    return createBlankLesson();
+    return createBlankLesson(currentCambridgeLevel);
   });
-
-  const { registerUnsavedGuard } = useGrade();
   const [statusMessage, setStatusMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [pdfPages, setPdfPages] = useState<Array<{ pageNum: number; dataUrl: string; text: string }>>([]);
@@ -222,10 +229,16 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
       setErrorMessage('Vui lòng nhập tên bài học.');
       return;
     }
+    const safePart: CambridgePart =
+      draft.level === 'ket' && draft.part > 2 ? 2 : draft.part;
     const toSave: Lesson = {
       ...draft,
+      part: safePart,
+      cefrLevel: LEVEL_META[draft.level].cefr,
       isCustom: true,
-      partLabel: LEVEL_META[draft.level].parts[draft.part].title,
+      originType: draft.originType === 'teacher-edited' ? 'teacher-edited' : 'teacher-created',
+      version: (draft.version || 0) + 1,
+      partLabel: LEVEL_META[draft.level].parts[safePart].title,
       updatedAt: Date.now(),
     };
     await db.customLessons.put(toSave);
@@ -233,7 +246,7 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
     setIsDirty(false);
     warnedSwitchRef.current = false;
     await onLessonsChanged();
-    setStatusMessage('Đã lưu bài học tự soạn vào thư viện cục bộ (IndexedDB) thành công!');
+    setStatusMessage(`Đã lưu bài học (v${toSave.version}) vào thư viện cục bộ IndexedDB thành công!`);
   };
 
   const handleDeleteCustom = async (lessonId: string) => {
@@ -444,16 +457,16 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
             />
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {(['all', 'starters', 'movers', 'flyers'] as const).map((lv) => (
+            {(['all', ...CAMBRIDGE_LEVELS_ORDER] as const).map((lv) => (
               <button
                 key={lv}
                 type="button"
                 onClick={() => setLevelFilter(lv)}
-                className={`rounded-lg px-2.5 py-1 text-sm font-semibold ${
+                className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
                   levelFilter === lv ? 'bg-[#162C53] text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                 }`}
               >
-                {lv === 'all' ? 'Tất cả' : LEVEL_META[lv].name}
+                {lv === 'all' ? 'Tất cả (7)' : LEVEL_META[lv].shortName}
               </button>
             ))}
           </div>
@@ -469,7 +482,12 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                      {item.code} · {LEVEL_META[item.level].name} · {item.isCustom ? 'Tự soạn' : 'Chuẩn hệ thống'}
+                      {item.code} · {LEVEL_META[item.level].shortName} ·{' '}
+                      {item.originType === 'teacher-created'
+                        ? 'Giáo viên tự tạo'
+                        : item.originType === 'teacher-edited' || item.isCustom
+                          ? 'Giáo viên chỉnh sửa'
+                          : 'Học liệu gốc'}
                     </p>
                     <p className="truncate text-base font-bold text-[#162C53]">{item.title}</p>
                     <p className="truncate text-sm text-slate-600">{item.titleVi}</p>
@@ -591,19 +609,27 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-sm font-semibold text-slate-700">Cấp độ Cambridge</label>
+                <label className="block text-sm font-semibold text-slate-700">Cấp độ Cambridge (7 cấp độ)</label>
                 <select
                   value={draft.level}
-                  onChange={(e) => setDraft({ ...draft, level: e.target.value as CambridgeLevel })}
+                  onChange={(e) => {
+                    const nextLv = e.target.value as CambridgeLevel;
+                    const nextPart: CambridgePart = nextLv === 'ket' && draft.part > 2 ? 2 : draft.part;
+                    setDraft({ ...draft, level: nextLv, cefrLevel: LEVEL_META[nextLv].cefr, part: nextPart });
+                  }}
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-base"
                 >
-                  <option value="starters">Pre A1 Starters</option>
-                  <option value="movers">A1 Movers</option>
-                  <option value="flyers">A2 Flyers</option>
+                  {CAMBRIDGE_LEVELS_ORDER.map((lv) => (
+                    <option key={lv} value={lv}>
+                      {LEVEL_META[lv].name} ({LEVEL_META[lv].cefr})
+                    </option>
+                  ))}
                 </select>
               </div>
               <div>
-                <label className="block text-sm font-semibold text-slate-700">Phần thi (Part 1–4)</label>
+                <label className="block text-sm font-semibold text-slate-700">
+                  Phần thi ({draft.level === 'ket' ? 'KET: Part 1–2' : 'Part 1–4'})
+                </label>
                 <select
                   value={draft.part}
                   onChange={(e) => setDraft({ ...draft, part: Number(e.target.value) as CambridgePart })}
@@ -611,20 +637,24 @@ export const LessonEditor: React.FC<LessonEditorProps> = ({
                 >
                   <option value={1}>Part 1 — {LEVEL_META[draft.level].parts[1].titleVi}</option>
                   <option value={2}>Part 2 — {LEVEL_META[draft.level].parts[2].titleVi}</option>
-                  <option value={3}>Part 3 — {LEVEL_META[draft.level].parts[3].titleVi}</option>
-                  <option value={4}>Part 4 — {LEVEL_META[draft.level].parts[4].titleVi}</option>
+                  {draft.level !== 'ket' && (
+                    <>
+                      <option value={3}>Part 3 — {LEVEL_META[draft.level].parts[3].titleVi}</option>
+                      <option value={4}>Part 4 — {LEVEL_META[draft.level].parts[4].titleVi}</option>
+                    </>
+                  )}
                 </select>
               </div>
               <div>
-                <label className="block text-sm font-semibold text-slate-700">Chủ đề (20 Topics)</label>
+                <label className="block text-sm font-semibold text-slate-700">Chủ đề Cambridge (30 Topics)</label>
                 <select
                   value={draft.topic}
-                  onChange={(e) => setDraft({ ...draft, topic: e.target.value as TopicId })}
+                  onChange={(e) => setDraft({ ...draft, topic: e.target.value })}
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-base"
                 >
-                  {ALL_TOPICS.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
+                  {CAMBRIDGE_30_TOPICS.map((t) => (
+                    <option key={t.topicEn} value={t.topicEn}>
+                      {t.index}. {t.topicEn} ({t.topicVi})
                     </option>
                   ))}
                 </select>

@@ -57,10 +57,12 @@ import { speakText, stopSpeaking } from '../engines/SpeakingEngine';
 import {
   ClassroomRemoteClient,
   DEFAULT_PUBLIC_STUN_SERVER,
+  LaptopTestBroadcastBridge,
   MAX_SDP_QR_LENGTH,
   type ConnectedPeerInfo,
   type PhotoTransferProgress,
   type RemoteConnectionStatus,
+  type RemoteSyncEvent,
 } from '../engines/RemoteSyncEngine';
 import { SmartCameraStudio } from '../engines/SmartCameraStudio';
 import { LiveCameraStudio } from '../engines/LiveCameraStudio';
@@ -147,6 +149,9 @@ export const PresentationStudio: React.FC<PresentationStudioProps> = ({
 
   // Overlays: Smart Remote modal, Smart Camera, Live Camera, Projected student photo
   const [showRemoteModal, setShowRemoteModal] = useState(false);
+  const [laptopTestEnabled, setLaptopTestEnabled] = useState(false);
+  const [laptopTestConnected, setLaptopTestConnected] = useState(false);
+  const laptopBridgeRef = useRef<LaptopTestBroadcastBridge | null>(null);
   const [activeOverlayMode, setActiveOverlayMode] = useState<'lesson' | 'student-photo' | 'live-camera'>('lesson');
   const [showSmartCameraDrawer, setShowSmartCameraDrawer] = useState(false);
   const [projectedPhoto, setProjectedPhoto] = useState<{
@@ -283,10 +288,14 @@ export const PresentationStudio: React.FC<PresentationStudioProps> = ({
     };
   }, []);
 
-  // Broadcast snapshot whenever core state changes while a remote peer is connected
+  // Broadcast snapshot whenever core state changes while a remote peer or laptop test tab is connected
   useEffect(() => {
+    const snap = buildSnapshot();
     if (approvedPeers.length > 0 || remoteStatus === 'connected-webrtc' || remoteStatus === 'connected-ws') {
-      remoteClientRef.current?.sendStateSnapshot(buildSnapshot());
+      remoteClientRef.current?.sendStateSnapshot(snap);
+    }
+    if (laptopTestEnabled && laptopBridgeRef.current) {
+      laptopBridgeRef.current.sendSnapshot(snap);
     }
   }, [
     lesson.id,
@@ -303,6 +312,7 @@ export const PresentationStudio: React.FC<PresentationStudioProps> = ({
     annotations,
     approvedPeers.length,
     remoteStatus,
+    laptopTestEnabled,
     buildSnapshot,
   ]);
 
@@ -352,6 +362,97 @@ export const PresentationStudio: React.FC<PresentationStudioProps> = ({
     }
   }, []);
 
+  const applyRemoteSyncEvent = useCallback(
+    (ev: RemoteSyncEvent) => {
+      const { action, payload = {} } = ev;
+      if (action === 'nav:next-slide') {
+        setSlideIndex((i) => i + 1);
+      } else if (action === 'nav:prev-slide') {
+        setSlideIndex((i) => Math.max(0, i - 1));
+      } else if (action === 'nav:next-stage') {
+        setStage((curr) => {
+          const idx = STAGE_ORDER.indexOf(curr);
+          return STAGE_ORDER[Math.min(STAGE_ORDER.length - 1, idx + 1)];
+        });
+      } else if (action === 'nav:prev-stage') {
+        setStage((curr) => {
+          const idx = STAGE_ORDER.indexOf(curr);
+          return STAGE_ORDER[Math.max(0, idx - 1)];
+        });
+      } else if (action === 'nav:next-lesson') {
+        setLessonIndex((i) => Math.min(lessons.length - 1, i + 1));
+      } else if (action === 'nav:prev-lesson') {
+        setLessonIndex((i) => Math.max(0, i - 1));
+      } else if (action === 'toggle:answers') {
+        setShowAnswers((v) => !v);
+      } else if (action === 'toggle:hints') {
+        setShowHints((v) => !v);
+      } else if (action === 'audio:play') {
+        speakCurrentSlide();
+      } else if (action === 'audio:stop') {
+        stopSpeaking();
+      } else if (action === 'timer:toggle') {
+        setTimerRunning((v) => !v);
+      } else if (action === 'timer:reset') {
+        setTimerRunning(false);
+        setTimerSeconds(120);
+      } else if (action === 'student:pick') {
+        pickFairStudent();
+      } else if (action === 'student:star') {
+        void awardStars(Number(payload.amount || 1));
+      } else if (action === 'view:zoom') {
+        setZoom(Math.max(0.5, Math.min(4, Number(payload.zoom || 1))));
+      } else if (action === 'view:pan') {
+        setPanX(Math.max(-1, Math.min(1, Number(payload.panX || 0))));
+        setPanY(Math.max(-1, Math.min(1, Number(payload.panY || 0))));
+      } else if (action === 'view:reset') {
+        setZoom(1);
+        setPanX(0);
+        setPanY(0);
+      } else if (action === 'draw:stroke' && payload.stroke) {
+        setAnnotations((prev) => [...prev, payload.stroke as AnnotationStroke]);
+      } else if (action === 'draw:undo') {
+        setAnnotations((prev) => prev.slice(0, -1));
+      } else if (action === 'draw:clear') {
+        setAnnotations([]);
+      } else if (action === 'draw:laser') {
+        setRemoteLaser((payload.point as NormalizedPoint | null) || null);
+      } else if (action === 'overlay:lesson') {
+        setActiveOverlayMode('lesson');
+      } else if (action === 'live-camera:stopped') {
+        setRemoteVideoStream(null);
+        setActiveOverlayMode('lesson');
+      }
+    },
+    [awardStars, lessons.length, pickFairStudent, speakCurrentSlide],
+  );
+
+  // Same-device Laptop Test Mode (BroadcastChannel) lifecycle
+  useEffect(() => {
+    if (!laptopTestEnabled) {
+      laptopBridgeRef.current?.close();
+      laptopBridgeRef.current = null;
+      setLaptopTestConnected(false);
+      return;
+    }
+    const bridge = new LaptopTestBroadcastBridge('host', {
+      onPeerPing: () => {
+        setLaptopTestConnected(true);
+        bridge.sendSnapshot(buildSnapshot());
+      },
+      onSyncEvent: (ev) => {
+        setLaptopTestConnected(true);
+        applyRemoteSyncEvent(ev);
+      },
+    });
+    laptopBridgeRef.current = bridge;
+    bridge.sendSnapshot(buildSnapshot());
+    return () => {
+      bridge.close();
+      laptopBridgeRef.current = null;
+    };
+  }, [laptopTestEnabled, applyRemoteSyncEvent, buildSnapshot]);
+
   // Initialize Host Remote Session
   const startRemoteHost = useCallback(() => {
     if (!remoteClientRef.current) {
@@ -398,73 +499,13 @@ export const PresentationStudio: React.FC<PresentationStudioProps> = ({
             }
           },
           onError: (msg) => setRemoteDetail(msg),
-          onSyncEvent: (ev) => {
-            const { action, payload = {} } = ev;
-            if (action === 'nav:next-slide') {
-              setSlideIndex((i) => i + 1);
-            } else if (action === 'nav:prev-slide') {
-              setSlideIndex((i) => Math.max(0, i - 1));
-            } else if (action === 'nav:next-stage') {
-              setStage((curr) => {
-                const idx = STAGE_ORDER.indexOf(curr);
-                return STAGE_ORDER[Math.min(STAGE_ORDER.length - 1, idx + 1)];
-              });
-            } else if (action === 'nav:prev-stage') {
-              setStage((curr) => {
-                const idx = STAGE_ORDER.indexOf(curr);
-                return STAGE_ORDER[Math.max(0, idx - 1)];
-              });
-            } else if (action === 'nav:next-lesson') {
-              setLessonIndex((i) => Math.min(lessons.length - 1, i + 1));
-            } else if (action === 'nav:prev-lesson') {
-              setLessonIndex((i) => Math.max(0, i - 1));
-            } else if (action === 'toggle:answers') {
-              setShowAnswers((v) => !v);
-            } else if (action === 'toggle:hints') {
-              setShowHints((v) => !v);
-            } else if (action === 'audio:play') {
-              speakCurrentSlide();
-            } else if (action === 'audio:stop') {
-              stopSpeaking();
-            } else if (action === 'timer:toggle') {
-              setTimerRunning((v) => !v);
-            } else if (action === 'timer:reset') {
-              setTimerRunning(false);
-              setTimerSeconds(120);
-            } else if (action === 'student:pick') {
-              pickFairStudent();
-            } else if (action === 'student:star') {
-              void awardStars(Number(payload.amount || 1));
-            } else if (action === 'view:zoom') {
-              setZoom(Math.max(0.5, Math.min(4, Number(payload.zoom || 1))));
-            } else if (action === 'view:pan') {
-              setPanX(Math.max(-1, Math.min(1, Number(payload.panX || 0))));
-              setPanY(Math.max(-1, Math.min(1, Number(payload.panY || 0))));
-            } else if (action === 'view:reset') {
-              setZoom(1);
-              setPanX(0);
-              setPanY(0);
-            } else if (action === 'draw:stroke' && payload.stroke) {
-              setAnnotations((prev) => [...prev, payload.stroke as AnnotationStroke]);
-            } else if (action === 'draw:undo') {
-              setAnnotations((prev) => prev.slice(0, -1));
-            } else if (action === 'draw:clear') {
-              setAnnotations([]);
-            } else if (action === 'draw:laser') {
-              setRemoteLaser((payload.point as NormalizedPoint | null) || null);
-            } else if (action === 'overlay:lesson') {
-              setActiveOverlayMode('lesson');
-            } else if (action === 'live-camera:stopped') {
-              setRemoteVideoStream(null);
-              setActiveOverlayMode('lesson');
-            }
-          },
+          onSyncEvent: applyRemoteSyncEvent,
         },
         customSignalingUrl
       );
     }
     remoteClientRef.current.startHostSession(buildSnapshot());
-  }, [awardStars, buildSnapshot, customSignalingUrl, lessons.length, pickFairStudent, speakCurrentSlide]);
+  }, [applyRemoteSyncEvent, buildSnapshot, customSignalingUrl]);
 
   const toggleFullscreen = async () => {
     try {
@@ -1414,7 +1455,48 @@ export const PresentationStudio: React.FC<PresentationStudioProps> = ({
               </div>
             </div>
 
-            <div className="mt-4 rounded-xl border border-slate-200 bg-[#FAF9F6] px-4 py-2.5 text-sm text-slate-700">
+            <div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50/70 p-4 space-y-2.5 text-sm text-indigo-950">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-bold">
+                  Chế độ Kiểm thử điều khiển trên máy tính (Cùng thiết bị – BroadcastChannel)
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setLaptopTestEnabled((v) => !v)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
+                    laptopTestEnabled ? 'bg-emerald-600 text-white' : 'bg-indigo-700 text-white hover:bg-indigo-800'
+                  }`}
+                >
+                  {laptopTestEnabled
+                    ? laptopTestConnected
+                      ? 'Đang bật (Tab Remote đã kết nối)'
+                      : 'Đang bật (Chờ tab kiểm thử)'
+                    : 'Bật kiểm thử cùng máy tính'}
+                </button>
+              </div>
+              <p className="text-xs text-indigo-900/90">
+                Dùng khi giáo viên chưa cầm điện thoại: bật chế độ này rồi sao chép liên kết kiểm thử mở ở một tab trình duyệt khác trên cùng máy tính.
+                <strong> Lưu ý minh bạch:</strong> BroadcastChannel chỉ đồng bộ giữa hai tab trên cùng một máy tính, không thay thế việc kiểm thử kết nối 2 thiết bị thật (Điện thoại ↔ Máy tính qua WebRTC / Signaling).
+              </p>
+              {laptopTestEnabled && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <code className="flex-1 rounded-lg bg-white px-2.5 py-1.5 text-xs text-slate-800 border border-indigo-200 truncate">
+                    {`${window.location.origin}/?remote=1&laptopTest=1`}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(`${window.location.origin}/?remote=1&laptopTest=1`);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg bg-white border border-indigo-300 px-3 py-1.5 text-xs font-bold text-indigo-800 hover:bg-indigo-100"
+                  >
+                    <Copy className="w-3.5 h-3.5" /> Sao chép link mở tab thứ 2
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-3 rounded-xl border border-slate-200 bg-[#FAF9F6] px-4 py-2.5 text-sm text-slate-700">
               <strong>Phương thức 4 (Không cần điện thoại):</strong> Mọi công cụ trình chiếu, viết vẽ, phóng to, gọi học sinh và chữa bài đều hoạt động ngay trực tiếp trên máy tính này.
             </div>
 

@@ -90,6 +90,14 @@ export async function ensureInitialLocalData(): Promise<void> {
           schoolYear: '2026–2027',
           createdAt: now + 2,
         },
+        {
+          id: 'cls-pet-d',
+          name: 'Lớp B1 Preliminary (PET)',
+          level: 'pet',
+          teacherName: 'Thầy Hồ Nguyễn Đa Thiện',
+          schoolYear: '2026–2027',
+          createdAt: now + 3,
+        },
       ]);
 
       const starterNames = [

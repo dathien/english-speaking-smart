@@ -647,3 +647,62 @@ export class ClassroomRemoteClient {
     }
   }
 }
+
+/**
+ * Same-Device Laptop Test Bridge (BroadcastChannel API):
+ * - Works ONLY between two tabs/windows in the SAME browser on the SAME device.
+ * - Explicitly labeled as Same-Device Laptop Test Mode; NEVER replaces real 2-device Phone <-> Computer testing over WebRTC/Signaling.
+ */
+export class LaptopTestBroadcastBridge {
+  private channel: BroadcastChannel | null = null;
+  private readonly channelName = 'english-smart-laptop-test-v1';
+
+  constructor(
+    private role: 'host' | 'remote',
+    private handlers: {
+      onSyncEvent?: (ev: RemoteSyncEvent) => void;
+      onSnapshot?: (snapshot: Partial<PresentationSyncState>) => void;
+      onPeerPing?: () => void;
+    },
+  ) {
+    if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return;
+    this.channel = new BroadcastChannel(this.channelName);
+    this.channel.onmessage = (msg) => {
+      const data = msg.data as { type?: string; from?: string; event?: RemoteSyncEvent; snapshot?: Partial<PresentationSyncState> } | null;
+      if (!data || data.from === this.role) return;
+      if (data.type === 'sync-event' && data.event) {
+        this.handlers.onSyncEvent?.(data.event);
+      } else if (data.type === 'snapshot' && data.snapshot) {
+        this.handlers.onSnapshot?.(data.snapshot);
+      } else if (data.type === 'ping') {
+        this.handlers.onPeerPing?.();
+      }
+    };
+  }
+
+  public isSupported(): boolean {
+    return this.channel !== null;
+  }
+
+  public sendPing() {
+    this.channel?.postMessage({ type: 'ping', from: this.role });
+  }
+
+  public sendSyncEvent(action: string, payload?: Record<string, unknown>) {
+    this.channel?.postMessage({
+      type: 'sync-event',
+      from: this.role,
+      event: { eventId: `bc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, action, payload },
+    });
+  }
+
+  public sendSnapshot(snapshot: Partial<PresentationSyncState>) {
+    this.channel?.postMessage({ type: 'snapshot', from: this.role, snapshot });
+  }
+
+  public close() {
+    this.channel?.close();
+    this.channel = null;
+  }
+}
+

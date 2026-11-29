@@ -32,25 +32,34 @@ import type { AnnotationStroke, AnnotationTool, PresentationSyncState } from '..
 import { AnnotationCanvas } from '../engines/AnnotationCanvas';
 import {
   ClassroomRemoteClient,
+  LaptopTestBroadcastBridge,
   MAX_SDP_QR_LENGTH,
   type RemoteConnectionStatus,
 } from '../engines/RemoteSyncEngine';
 
 interface MobileRemoteViewProps {
   initialRoomCode?: string;
+  initialLaptopTest?: boolean;
   customSignalingUrl?: string;
   onExit?: () => void;
 }
 
 export const MobileRemoteView: React.FC<MobileRemoteViewProps> = ({
   initialRoomCode = '',
+  initialLaptopTest = false,
   customSignalingUrl,
   onExit,
 }) => {
+  const [laptopTestMode, setLaptopTestMode] = useState(initialLaptopTest);
+  const laptopBridgeRef = useRef<LaptopTestBroadcastBridge | null>(null);
   const [roomInput, setRoomInput] = useState(initialRoomCode);
-  const [deviceName, setDeviceName] = useState('Điện thoại Giáo viên');
+  const [deviceName, setDeviceName] = useState(initialLaptopTest ? 'Tab Kiểm thử Máy tính' : 'Điện thoại Giáo viên');
   const [status, setStatus] = useState<RemoteConnectionStatus>('disconnected');
-  const [statusMsg, setStatusMsg] = useState('Nhập mã phòng 6 số trên màn hình máy tính để bắt đầu điều khiển.');
+  const [statusMsg, setStatusMsg] = useState(
+    initialLaptopTest
+      ? 'Đang mở Chế độ Kiểm thử cùng máy tính (BroadcastChannel). Hãy đảm bảo đã bật chế độ này ở tab Trình chiếu.'
+      : 'Nhập mã phòng 6 số trên màn hình máy tính để bắt đầu điều khiển.',
+  );
   const [snapshot, setSnapshot] = useState<Partial<PresentationSyncState>>({
     zoom: 1,
     panX: 0,
@@ -115,6 +124,23 @@ export const MobileRemoteView: React.FC<MobileRemoteViewProps> = ({
   };
 
   useEffect(() => {
+    if (laptopTestMode) {
+      const bridge = new LaptopTestBroadcastBridge('remote', {
+        onSnapshot: (snap) => {
+          setSnapshot((prev) => ({ ...prev, ...snap }));
+          if (Array.isArray(snap.annotations)) {
+            setLocalStrokes(snap.annotations);
+          }
+        },
+      });
+      laptopBridgeRef.current = bridge;
+      bridge.sendPing();
+      return () => {
+        bridge.close();
+        laptopBridgeRef.current = null;
+      };
+    }
+
     if (initialRoomCode && /^\d{6}$/.test(initialRoomCode)) {
       const c = ensureClient();
       c.joinAsRemote(initialRoomCode, deviceName);
@@ -123,7 +149,7 @@ export const MobileRemoteView: React.FC<MobileRemoteViewProps> = ({
       stopLiveStream();
       clientRef.current?.endSession();
     };
-  }, []);
+  }, [laptopTestMode]);
 
   const connectByRoomCode = (e: React.FormEvent) => {
     e.preventDefault();
@@ -135,6 +161,10 @@ export const MobileRemoteView: React.FC<MobileRemoteViewProps> = ({
   };
 
   const sendAction = (action: string, payload: Record<string, unknown> = {}) => {
+    if (laptopTestMode && laptopBridgeRef.current) {
+      laptopBridgeRef.current.sendSyncEvent(action, payload);
+      return;
+    }
     ensureClient().sendEvent(action, payload);
   };
 
@@ -203,10 +233,24 @@ export const MobileRemoteView: React.FC<MobileRemoteViewProps> = ({
     }
   };
 
-  const isConnected = status === 'connected-ws' || status === 'connected-webrtc';
+  const isConnected = laptopTestMode || status === 'connected-ws' || status === 'connected-webrtc';
 
   return (
     <div className="min-h-screen bg-[#0F1B33] text-white flex flex-col">
+      {laptopTestMode && (
+        <div className="bg-amber-400 text-slate-950 px-4 py-2 text-xs font-bold flex flex-wrap items-center justify-between gap-2">
+          <span>
+            CHẾ ĐỘ KIỂM THỬ CÙNG MÁY TÍNH (BroadcastChannel) — Chỉ đồng bộ hai tab trên cùng máy tính, không thay thế kiểm thử 2 thiết bị thật (Điện thoại ↔ Máy tính).
+          </span>
+          <button
+            type="button"
+            onClick={() => setLaptopTestMode(false)}
+            className="underline font-extrabold"
+          >
+            Chuyển sang kết nối điện thoại thật
+          </button>
+        </div>
+      )}
       {/* Compact Sticky Header */}
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-white/15 bg-[#162C53] px-4 py-3">
         <div className="flex items-center gap-2 min-w-0">
@@ -214,13 +258,15 @@ export const MobileRemoteView: React.FC<MobileRemoteViewProps> = ({
           <div className="min-w-0">
             <h1 className="truncate text-lg font-extrabold">Smart Classroom Remote</h1>
             <p className="truncate text-xs text-slate-300">
-              {isConnected
-                ? status === 'connected-webrtc'
-                  ? 'Đã kết nối trực tiếp (WebRTC)'
-                  : 'Đã kết nối lớp học (WebSocket)'
-                : status === 'waiting-approval'
-                ? 'Đang chờ giáo viên xác nhận trên máy tính...'
-                : 'Chưa kết nối máy chiếu'}
+              {laptopTestMode
+                ? 'Đang kiểm thử cùng máy tính (BroadcastChannel)'
+                : isConnected
+                  ? status === 'connected-webrtc'
+                    ? 'Đã kết nối trực tiếp (WebRTC)'
+                    : 'Đã kết nối lớp học (WebSocket)'
+                  : status === 'waiting-approval'
+                  ? 'Đang chờ giáo viên xác nhận trên máy tính...'
+                  : 'Chưa kết nối máy chiếu'}
             </p>
           </div>
         </div>
@@ -278,11 +324,18 @@ export const MobileRemoteView: React.FC<MobileRemoteViewProps> = ({
               </button>
             </form>
 
-            <div className="border-t border-white/10 pt-3">
+            <div className="border-t border-white/10 pt-3 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => setLaptopTestMode(true)}
+                className="w-full rounded-xl border border-amber-400/50 bg-amber-500/15 py-2.5 text-sm font-bold text-amber-200 hover:bg-amber-500/25"
+              >
+                Kiểm thử điều khiển trên cùng máy tính (BroadcastChannel)
+              </button>
               <button
                 type="button"
                 onClick={() => setShowManual((v) => !v)}
-                className="text-sm font-semibold text-teal-300 hover:underline"
+                className="text-sm font-semibold text-teal-300 hover:underline text-left"
               >
                 {showManual ? 'Ẩn ghép nối WebRTC thủ công' : 'Phương thức 2: Ghép nối WebRTC thủ công (Offer/Answer)'}
               </button>

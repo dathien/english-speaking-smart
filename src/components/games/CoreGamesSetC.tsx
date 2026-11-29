@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Sparkles, Volume2 } from 'lucide-react';
-import type { EducationStage } from '../../types';
+import type { CambridgeLevel } from '../../types';
 import { speakText } from '../../engines/SpeakingEngine';
 
 interface CoreGamesSetCProps {
   gameId: number; // 21..30
-  stage: EducationStage;
+  level: CambridgeLevel;
   onAwardPoint: (team: 'A' | 'B', delta: number, msg: string) => void;
 }
 

@@ -170,10 +170,10 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
             <div className="rounded-2xl border border-teal-200 bg-[#FAF9F6] p-5 flex flex-wrap items-center justify-between gap-4">
               <div>
                 <h3 className="text-xl font-bold text-[#162C53]">
-                  {isInstalled ? 'Ứng dụng đã được cài đặt trên thiết bị này!' : 'Cài ENGLISH SPEAKING SMART lên thiết bị'}
+                  {isInstalled ? 'Ứng dụng đã được cài đặt dùng Offline!' : 'Cài ứng dụng dùng Offline (ENGLISH SMART – Cambridge)'}
                 </h3>
                 <p className="mt-1 text-base text-slate-600">
-                  Mở nhanh từ màn hình chính như phần mềm độc lập, không mất dữ liệu khi không có Internet.
+                  Mở nhanh từ màn hình chính như phần mềm độc lập, không mất dữ liệu Cambridge khi phòng học không có Internet.
                 </p>
               </div>
               {isInstalled ? (
@@ -185,11 +185,11 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
                   type="button"
                   onClick={async () => {
                     const ok = await onInstall();
-                    if (ok) setStatusMsg('Đã cài đặt ứng dụng thành công!');
+                    if (ok) setStatusMsg('Đã cài đặt ứng dụng dùng Offline thành công!');
                   }}
                   className="inline-flex items-center gap-2 rounded-xl bg-orange-600 px-5 py-3 text-base font-bold text-white hover:bg-orange-700"
                 >
-                  <Download className="h-5 w-5" /> Cài ứng dụng – Sử dụng offline
+                  <Download className="h-5 w-5" /> Cài ứng dụng dùng Offline
                 </button>
               ) : (
                 <span className="text-sm font-semibold text-teal-800">Làm theo hướng dẫn theo thiết bị bên dưới</span>
@@ -238,21 +238,24 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h4 className="text-base font-bold text-[#162C53]">
-                    Tải gói học liệu Offline theo nhu cầu (Cache cục bộ)
+                    Tải gói học liệu Cambridge dùng Offline theo cấp độ (Cache cục bộ)
                   </h4>
                   <p className="text-xs text-slate-600">
-                    Chọn gói muốn lưu sẵn vào bộ nhớ trình duyệt để giảng dạy mượt mà khi không có Internet.
+                    Chọn gói cấp độ Cambridge muốn lưu sẵn vào bộ nhớ trình duyệt để giảng dạy mượt mà khi mất mạng.
                   </p>
                 </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                 {[
-                  { id: 'thpt', label: 'Gói THPT (Lớp 10–12 + Đề THPT)', assets: ['/src/assets/images/thpt_hero_modern_classroom_1795954716930.jpg', '/src/assets/images/thpt_career_ai_future_city_1795954717591.jpg'] },
-                  { id: 'thcs', label: 'Gói THCS (Lớp 6–9 + Ôn thi 10)', assets: ['/src/assets/images/thcs_stylized_neighbourhood_1795954719593.jpg', '/src/assets/images/hero_classroom_speaking_1795937620102.jpg'] },
-                  { id: 'primary', label: 'Gói Tiểu học (Lớp 1–5)', assets: ['/src/assets/images/primary_cartoon_classroom_indoor_1795954720805.jpg', '/src/assets/images/primary_cartoon_kitchen_breakfast_1795954721143.jpg', '/src/assets/images/primary_cartoon_sunny_park_1795954721478.jpg'] },
-                  { id: 'cambridge', label: 'Gói Cambridge (144 bài Speaking)', assets: ['/src/assets/images/starters_park_scene_1795937620065.jpg', '/src/assets/images/movers_beach_scene_1795937621323.jpg', '/src/assets/images/flyers_museum_scene_1795937623867.jpg'] },
-                  { id: 'games', label: 'Gói 40 Trò chơi tương tác', assets: ['/src/assets/images/movers_story_adventure_1795937621880.jpg'] },
-                  { id: 'world3d', label: 'Gói 30 Bối cảnh 2D/3D', assets: ['/src/assets/images/flyers_story_camping_1795937623834.jpg'] },
+                  { id: 'starters', label: 'Starters (Pre A1)', assets: ['/src/assets/images/starters_park_scene_1795937620065.jpg', '/src/assets/images/primary_cartoon_sunny_park_1795954721478.jpg'] },
+                  { id: 'movers', label: 'Movers (A1)', assets: ['/src/assets/images/movers_beach_scene_1795937621323.jpg', '/src/assets/images/movers_story_adventure_1795937621880.jpg'] },
+                  { id: 'flyers', label: 'Flyers (A2)', assets: ['/src/assets/images/flyers_museum_scene_1795937623867.jpg', '/src/assets/images/flyers_story_camping_1795937623834.jpg'] },
+                  { id: 'ket', label: 'KET (A2 Key)', assets: ['/src/assets/images/cambridge_ket_school_cafe_1795965661473.jpg', '/src/assets/images/thcs_stylized_neighbourhood_1795954719593.jpg'] },
+                  { id: 'pet', label: 'PET (B1 Preliminary)', assets: ['/src/assets/images/cambridge_pet_collaborative_discussion_1795965660711.jpg', '/src/assets/images/thpt_hero_modern_classroom_1795954716930.jpg'] },
+                  { id: 'fce', label: 'FCE (B2 First)', assets: ['/src/assets/images/cambridge_fce_urban_debate_1795965660947.jpg', '/src/assets/images/thpt_career_ai_future_city_1795954717591.jpg'] },
+                  { id: 'cae', label: 'CAE (C1 Advanced)', assets: ['/src/assets/images/cambridge_cae_academic_seminar_1795965660795.jpg', '/src/assets/images/cambridge_pet_collaborative_discussion_1795965660711.jpg'] },
+                  { id: 'worlds', label: '30 Môi trường 2D/3D', assets: ['/src/assets/images/flyers_story_camping_1795937623834.jpg'] },
+                  { id: 'games', label: '40 Trò chơi Cambridge', assets: ['/src/assets/images/movers_story_adventure_1795937621880.jpg'] },
                 ].map((pack) => (
                   <button
                     key={pack.id}
@@ -260,7 +263,7 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
                     onClick={async () => {
                       try {
                         if ('caches' in window) {
-                          const cache = await caches.open('english-smart-offline-packs-v1');
+                          const cache = await caches.open('english-smart-cambridge-offline-v2');
                           await cache.addAll(pack.assets);
                         }
                         setStatusMsg(`Đã tải và lưu sẵn "${pack.label}" vào bộ nhớ Offline của trình duyệt!`);
@@ -283,8 +286,8 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
                   <WifiOff className="h-5 w-5" /> Hoạt động Offline hoàn toàn
                 </p>
                 <ul className="mt-2 list-disc pl-5 text-sm text-emerald-950 space-y-1">
-                  <li>Tiếng Anh lớp 1–12 & Toàn bộ 144 bài Cambridge Starters · Movers · Flyers</li>
-                  <li>40 trò chơi tương tác & 30 bối cảnh English Virtual World 2D/3D</li>
+                  <li>Đầy đủ 7 cấp độ Cambridge: Starters · Movers · Flyers · KET · PET · FCE · CAE</li>
+                  <li>30 chủ đề × 7 cấp độ, 312 bộ Speaking, 30 bối cảnh 2D/3D & 40 trò chơi Cambridge</li>
                   <li>Chế độ Trình chiếu 16:9, viết vẽ, phóng to, đồng hồ, gọi học sinh</li>
                   <li>Ghi âm cục bộ, Smart Camera, Soạn bài, Tạo/Trộn đề & Xuất Word/PDF/Excel</li>
                 </ul>

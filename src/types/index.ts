@@ -1,24 +1,10 @@
-export type CambridgeLevel = 'starters' | 'movers' | 'flyers';
+export type YLELevel = 'starters' | 'movers' | 'flyers';
+export type CambridgeLevel = 'starters' | 'movers' | 'flyers' | 'ket' | 'pet' | 'fce' | 'cae';
+export type CEFRLevel = 'Pre A1' | 'A1' | 'A2' | 'B1' | 'B2' | 'C1';
 export type CambridgePart = 1 | 2 | 3 | 4;
 export type UserRole = 'teacher' | 'student' | 'parent';
 
-export type EducationStage = 'primary' | 'lower-secondary' | 'upper-secondary' | 'cambridge';
-
-export type K12GradeId =
-  | 'grade-1'
-  | 'grade-2'
-  | 'grade-3'
-  | 'grade-4'
-  | 'grade-5'
-  | 'grade-6'
-  | 'grade-7'
-  | 'grade-8'
-  | 'grade-9'
-  | 'grade-10'
-  | 'grade-11'
-  | 'grade-12';
-
-export type GradeId = K12GradeId | CambridgeLevel;
+export type MaterialCategory = 'official-format' | 'original-practice' | 'supplementary';
 
 export type SkillType =
   | 'listening'
@@ -26,28 +12,25 @@ export type SkillType =
   | 'reading'
   | 'writing'
   | 'vocabulary'
-  | 'pronunciation'
   | 'grammar'
-  | 'integrated';
+  | 'use-of-english'
+  | 'pronunciation'
+  | 'practice'
+  | 'mock-test';
 
-export type CognitiveLevel = 'nhan-biet' | 'thong-hieu' | 'van-dung' | 'van-dung-cao';
+export type CambridgeSkillTab = 'overview' | SkillType;
 
 export type MainRoute =
   | 'home'
   | 'learning'
   | 'virtual-world'
   | 'games'
-  | 'assessment'
+  | 'exam-prep'
   | 'teacher-tools'
+  | 'classroom'
+  | 'settings'
   | 'guide'
-  | 'remote'
-  // Legacy / deep-link compatible routes
-  | 'starters'
-  | 'movers'
-  | 'flyers'
-  | 'mock-test'
-  | 'editor'
-  | 'classroom';
+  | 'remote';
 
 export type LessonStage =
   | 'home'
@@ -102,21 +85,13 @@ export type CharacterRole =
 
 export type CharacterPose =
   | 'standing'
-  | 'waving'
   | 'walking'
+  | 'sitting'
   | 'pointing'
-  | 'holding'
   | 'presenting'
-  | 'sitting';
-
-export type CharacterEmotion =
-  | 'happy'
-  | 'curious'
-  | 'surprised'
-  | 'worried'
-  | 'excited'
-  | 'proud'
-  | 'neutral';
+  | 'waving'
+  | 'studying'
+  | 'holding';
 
 export interface CharacterSpec {
   id: string;
@@ -127,23 +102,44 @@ export interface CharacterSpec {
   skinTone: string;
   outfitPrimary: string;
   outfitSecondary: string;
-  pose?: CharacterPose;
-  emotion?: CharacterEmotion;
   glasses?: boolean;
-  accessory?: 'backpack' | 'book' | 'tablet' | 'tray' | 'stethoscope' | 'badge' | 'none';
+  accessory?: string;
 }
+
+export type CharacterEmotion =
+  | 'happy'
+  | 'curious'
+  | 'surprised'
+  | 'worried'
+  | 'excited'
+  | 'proud'
+  | 'focused';
+
+export type Character3DAnimation =
+  | 'idle'
+  | 'walking'
+  | 'running'
+  | 'sitting'
+  | 'talking'
+  | 'listening'
+  | 'waving'
+  | 'pointing'
+  | 'reading'
+  | 'picking-up'
+  | 'holding'
+  | 'greeting';
 
 export interface AssetRecord {
   id: string;
   name: string;
   nameVi: string;
-  type: 'illustration-image' | 'svg-scene' | '3d-environment' | 'character-pack' | 'audio';
+  type: 'illustration-image' | '3d-scene-thumb' | 'character-sheet';
   topic: string;
-  level: EducationStage;
-  grade: GradeId | 'all';
+  cambridgeLevels: CambridgeLevel[];
+  cefrLevels: CEFRLevel[];
   lessonIds: string[];
   path: string;
-  source: 'generated-local' | 'procedural-svg' | 'procedural-threejs' | 'teacher-upload';
+  source: 'generated-local' | 'svg-procedural' | 'teacher-upload';
   license: string;
   styleTier: VisualStyleTier;
 }
@@ -151,47 +147,84 @@ export interface AssetRecord {
 export interface VocabItem {
   id: string;
   word: string;
+  partOfSpeech?: string;
   phonetic: string;
   meaningVi: string;
   example: string;
   objectKey: string;
-  partOfSpeech?: string;
+  collocations?: string[];
+  wordFamily?: string[];
+  phrasalVerbOrIdiom?: string;
 }
 
 export interface SpeakingQuestion {
   id: string;
   prompt: string;
-  hint: string;
+  hint?: string;
+  vietnameseHint?: string;
   modelAnswer: string;
-  sentencePattern: string;
+  sentencePattern?: string;
+  pattern?: string;
+  targetKeywords?: string[];
+  examinerScript?: string;
   whPrompts?: string[];
+}
+
+export interface GrammarPoint {
+  id: string;
+  title: string;
+  formula: string;
+  explanationVi: string;
+  examples: string[];
+  commonMistake?: string;
+}
+
+export interface PracticeQuestion {
+  id: string;
+  type: 'mcq' | 'fill-blank' | 'rewrite' | 'true-false' | 'matching' | 'word-formation' | 'open-cloze';
+  prompt: string;
+  options?: string[];
+  answer: string;
+  explanationVi: string;
+  difficulty?: 'basic' | 'standard' | 'advanced';
+  examPart?: string;
+  materialCategory?: MaterialCategory;
 }
 
 export interface SceneHotspot {
   id: string;
   label: string;
   meaningVi: string;
-  x: number; // 0..100 percentage
-  y: number; // 0..100 percentage
+  x: number;
+  y: number;
   objectKey: string;
+  sampleSentence?: string;
 }
 
-export interface DragObjectTask {
+export interface PrepositionTask {
   id: string;
   objectKey: string;
-  label: string;
+  label?: string;
+  objectLabel?: string;
   instruction: string;
-  targetZoneLabel: string;
-  targetX: number; // 0..100
-  targetY: number; // 0..100
   preposition: string;
+  targetZoneLabel?: string;
+  targetX?: number;
+  targetY?: number;
+  targetZone?: {
+    x: number;
+    y: number;
+    radius: number;
+    zoneLabel: string;
+  };
+  modelSentence?: string;
 }
 
 export interface DifferenceItem {
   id: string;
   label: string;
-  x: number; // 0..100
-  y: number; // 0..100
+  x: number;
+  y: number;
   pictureADesc: string;
   pictureBDesc: string;
   modelSentence: string;
@@ -252,137 +285,158 @@ export type SceneThemeId =
   | 'livingroom'
   | 'playground'
   | 'street'
-  | 'festival'
-  | 'hospital'
-  | 'library'
-  | 'garden'
-  | 'bedroom'
-  | 'airport'
   | 'mountain'
   | 'cafe'
+  | 'library'
+  | 'hospital'
+  | 'airport'
+  | 'bedroom'
   | 'smart-city'
   | 'ai-lab'
   | 'office-interview'
+  | 'eco-tourism'
   | 'heritage-museum'
-  | 'eco-tourism';
+  | 'garden'
+  | 'festival';
 
 export interface LessonIllustrationSpec {
   sceneTheme: SceneThemeId;
-  customImageUrl?: string;
-  heroImageUrl?: string;
-  styleTier?: VisualStyleTier;
   characterName: string;
   characterGender: 'boy' | 'girl';
   characterRole?: CharacterRole;
+  styleTier?: VisualStyleTier;
   hairColor: string;
   shirtColor: string;
   secondaryColor: string;
   companionKey?: string;
   props: string[];
-  weather?: 'sunny' | 'cloudy' | 'rainy' | 'sunset';
+  weather: 'sunny' | 'cloudy' | 'rainy' | 'sunset';
+  customImageUrl?: string;
+  heroImageUrl?: string;
 }
 
+/** Preserved YLE & Teacher-authored Cambridge Lesson format */
 export interface Lesson {
   id: string;
-  code: string; // e.g. ST-P1-01
+  programId?: 'cambridge-english';
+  code: string;
   title: string;
   titleVi: string;
   level: CambridgeLevel;
+  cefrLevel?: CEFRLevel;
   part: CambridgePart;
   partLabel: string;
-  topic: TopicId;
+  topic: TopicId | string;
   durationMinutes: number;
   objectives: string[];
   isOfficialExamFormat: boolean;
+  materialCategory?: MaterialCategory;
   isCustom?: boolean;
+  originType?: 'app-original' | 'teacher-edited' | 'teacher-created';
   updatedAt?: number;
+  createdAt?: number;
+  version?: number;
+  source?: string;
+  license?: string;
   illustration: LessonIllustrationSpec;
   vocabulary: VocabItem[];
   sentencePatterns: string[];
   warmupPrompt: string;
   warmupQuestions: string[];
   pictureWalkQuestions: string[];
-  questions: SpeakingQuestion[];
-  teacherGuide: string[];
-  assessmentCriteria: string[];
-  recapTasks: string[];
+  sceneHotspots?: SceneHotspot[];
   hotspots?: SceneHotspot[];
-  dragTasks?: DragObjectTask[];
+  questions: SpeakingQuestion[];
+  prepositionTasks?: PrepositionTask[];
+  dragTasks?: PrepositionTask[];
+  objectCards?: Array<{
+    id: string;
+    label: string;
+    objectKey: string;
+    followUpQuestion1?: string;
+    followUpQuestion2?: string;
+    followUpQuestions: string[];
+  }>;
   differences?: DifferenceItem[];
   storyTitle?: string;
   storyCharacterIntro?: string;
   storyFrames?: StoryFrame[];
   oddOneOutGroups?: OddOneOutGroup[];
   infoExchange?: InfoExchangeData;
-  objectCards?: Array<{ id: string; label: string; objectKey: string; followUpQuestions: string[] }>;
+  teacherGuide: string[];
+  assessmentCriteria: string[];
+  recapTasks: string[];
   audioDataUrl?: string;
   timerSeconds?: number;
+  rubricNotes?: string;
 }
 
-export interface GrammarPoint {
-  title: string;
-  formula: string;
-  explanationVi: string;
-  examples: string[];
-  commonMistake?: string;
-}
-
-export interface PracticeQuestion {
+/** Standardized Cambridge 30-Topic Thematic Learning Unit (7 Levels: Pre A1 to C1) */
+export interface CambridgeThematicUnit {
   id: string;
-  type: 'mcq' | 'fill-blank' | 'rewrite' | 'listening-mcq' | 'reading-mcq';
-  skill: SkillType;
-  cognitiveLevel: CognitiveLevel;
-  prompt: string;
-  options?: string[];
-  answer: string;
-  acceptableAnswers?: string[];
-  explanationVi: string;
-}
-
-export interface CurriculumUnit {
-  id: string;
-  code: string; // e.g. G10-U1
-  stage: Exclude<EducationStage, 'cambridge'>;
-  grade: K12GradeId;
-  gradeNumber: number;
-  unitNumber: number;
+  programId: 'cambridge-english';
+  code: string;
+  cambridgeLevel: CambridgeLevel;
+  cefrLevel: CEFRLevel;
+  topicIndex: number; // 1..30
+  topicEn: string;
+  topicVi: string;
   title: string;
   titleVi: string;
-  topic: string;
-  textbookAlignment: string; // e.g. "GDPT 2018 – Global Success (Học liệu bổ trợ)"
-  isSupplementary: boolean;
   durationMinutes: number;
-  cefrTarget: string;
+  difficulty: 'foundation' | 'standard' | 'advanced';
+  materialCategory: MaterialCategory;
   sceneTheme: SceneThemeId;
   heroImage: string;
   styleTier: VisualStyleTier;
-  objectives: string[];
+  learningObjectives: string[];
+  instructions: string;
   vocabulary: VocabItem[];
   pronunciation: {
     focus: string;
+    category: 'vowels' | 'consonants' | 'word-stress' | 'sentence-stress' | 'intonation' | 'linking';
     ruleVi: string;
     practiceWords: Array<{ word: string; phonetic: string; highlight: string }>;
   };
   grammar: GrammarPoint[];
+  useOfEnglish?: {
+    taskLabel: string;
+    taskType: 'multiple-choice-cloze' | 'open-cloze' | 'word-formation' | 'key-word-transformation';
+    instructions: string;
+    questions: PracticeQuestion[];
+  };
   listening: {
     title: string;
+    examPart: string;
+    taskType: string;
+    materialCategory: MaterialCategory;
     script: string;
     questions: PracticeQuestion[];
   };
   speaking: {
+    examPart: string;
     scenario: string;
     roleplayRoles: [string, string];
     prompts: SpeakingQuestion[];
   };
   reading: {
     title: string;
+    examPart: string;
+    taskType: string;
+    materialCategory: MaterialCategory;
     passage: string;
     questions: PracticeQuestion[];
   };
   writing: {
+    examPart: string;
+    writingGenre: 'word-sentence' | 'picture-story' | 'email' | 'story' | 'article' | 'essay' | 'review' | 'report' | 'proposal' | 'letter';
+    materialCategory: MaterialCategory;
+    wordTarget: { min: number; max: number };
     taskPrompt: string;
     outlineHints: string[];
+    usefulPhrases: string[];
     modelParagraph: string;
+    rubricCriteria: string[];
     sentenceTransformations: Array<{
       id: string;
       original: string;
@@ -392,16 +446,77 @@ export interface CurriculumUnit {
     }>;
   };
   virtualWorldEnvId?: string;
-  examPrepTag?: 'grade-9-entrance' | 'grade-12-national';
+  mediaAssets: string[];
+  assessmentRubric: string[];
+  source: string;
+  license: string;
+  version: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Structured Speaking Practice Set for KET / PET / FCE / CAE (12+ sets per official part) */
+export interface CambridgeSpeakingSet {
+  id: string;
+  programId: 'cambridge-english';
+  code: string;
+  cambridgeLevel: 'ket' | 'pet' | 'fce' | 'cae';
+  cefrLevel: CEFRLevel;
+  part: CambridgePart;
+  partName: string;
+  partNameVi: string;
+  durationMinutes: number;
+  topicEn: string;
+  topicVi: string;
+  title: string;
+  titleVi: string;
+  materialCategory: MaterialCategory;
+  heroImage: string;
+  examinerScript: string;
+  candidatePrompt: string;
+  discussionPoints?: string[]; // For Part 2 KET / Part 3 PET, FCE, CAE collaborative prompts
+  questions: SpeakingQuestion[];
+  usefulLanguage: string[];
+  assessmentCriteria: string[];
+}
+
+export interface VirtualWorldObjectSpec {
+  id: string;
+  nameEn: string;
+  nameVi: string;
+  phonetic: string;
+  exampleEn: string;
+  actionHintVi: string;
+  interactiveType: 'inspect' | 'toggle-lamp' | 'toggle-door' | 'pick-book' | 'moveable' | 'character';
+  position2D: { x: number; y: number }; // percentage 0..100 for 2D mode
+  position3D: { x: number; y: number; z: number };
+  color: string;
+}
+
+export interface VirtualWorldCharacterSpec {
+  id: string;
+  name: string;
+  roleVi: string;
+  role: CharacterRole;
+  animation: Character3DAnimation;
+  shirtColor: string;
+  pantsColor: string;
+  hairColor: string;
+  skinColor: string;
+  scale: number;
+  position3D: { x: number; y: number; z: number };
+  rotationY: number;
+  dialogueEn: string;
+  dialogueVi: string;
 }
 
 export interface VirtualWorldTask {
   id: string;
-  type: 'place-object' | 'navigate' | 'speak-record' | 'arrange-layout' | 'dialogue-choice';
+  cambridgeLevel: CambridgeLevel;
+  type: 'place-object' | 'navigate' | 'speak-record' | 'interact-object' | 'dialogue-choice';
   instructionEn: string;
   instructionVi: string;
   targetItemId?: string;
-  targetZoneId?: string;
   targetPosition?: { x: number; y: number; z: number };
   tolerance?: number;
   expectedKeywords?: string[];
@@ -415,9 +530,10 @@ export interface VirtualWorldEnv {
   index: number; // 1..30
   nameEn: string;
   nameVi: string;
-  stage: Exclude<EducationStage, 'cambridge'>;
-  grades: K12GradeId[];
-  unitReference: string;
+  cambridgeLevels: CambridgeLevel[];
+  primaryLevel: CambridgeLevel;
+  cefrRange: string;
+  topicEn: string;
   styleTier: VisualStyleTier;
   scenePreset:
     | 'family-room'
@@ -455,7 +571,9 @@ export interface VirtualWorldEnv {
   objectiveVi: string;
   narrationEn: string;
   subtitleVi: string;
-  vocabulary: Array<{ word: string; phonetic: string; meaningVi: string }>;
+  vocabulary: Array<{ word: string; phonetic: string; meaningVi: string; exampleEn: string }>;
+  interactiveObjects: VirtualWorldObjectSpec[];
+  characters: VirtualWorldCharacterSpec[];
   tasks: VirtualWorldTask[];
   skyColor: string;
   groundColor: string;
@@ -465,18 +583,24 @@ export interface VirtualWorldEnv {
 
 export interface QuestionBankItem {
   id: string;
-  stage: EducationStage;
-  grade: GradeId;
+  programId: 'cambridge-english';
+  cambridgeLevel: CambridgeLevel;
+  cefrLevel: CEFRLevel;
   unitCode: string;
-  skill: SkillType;
-  cognitiveLevel: CognitiveLevel;
-  questionType: 'mcq' | 'fill-blank' | 'rewrite' | 'speaking' | 'writing';
+  topic: string;
+  skill: 'listening' | 'speaking' | 'reading' | 'writing' | 'vocabulary' | 'grammar' | 'use-of-english';
+  examPart: string;
+  taskType: string;
+  difficulty: 'foundation' | 'standard' | 'advanced';
+  materialCategory: MaterialCategory;
+  sharedContextId?: string; // Prevents shuffling questions belonging to the same passage/audio/story!
+  sharedContextText?: string;
+  questionType: 'mcq' | 'fill-blank' | 'rewrite' | 'speaking' | 'writing' | 'word-formation';
   stem: string;
   options?: string[];
   answer: string;
   explanationVi: string;
   points: number;
-  examTag?: 'grade-9-entrance' | 'grade-12-national' | 'cambridge';
 }
 
 export interface Student {
@@ -497,7 +621,6 @@ export interface ClassroomGroup {
   id: string;
   name: string;
   level: CambridgeLevel;
-  grade?: GradeId;
   teacherName: string;
   schoolYear: string;
   createdAt: number;
@@ -524,21 +647,7 @@ export interface SpeakingAssessment {
   };
   teacherComment: string;
   followUpTask: string;
-  recordingId?: string;
   durationSeconds: number;
-}
-
-export interface SavedRecording {
-  id: string;
-  lessonId: string;
-  lessonTitle: string;
-  studentId?: string;
-  studentName?: string;
-  promptText: string;
-  mimeType: string;
-  audioBlob: Blob;
-  durationSeconds: number;
-  createdAt: number;
 }
 
 export interface AssignmentItem {
@@ -549,57 +658,75 @@ export interface AssignmentItem {
   level: CambridgeLevel;
   dueDate: string;
   instructions: string;
-  status: 'local-only' | 'exported-package' | 'completed';
+  status: 'local-only' | 'shared-link';
   completedStudentIds: string[];
   createdAt: number;
 }
 
-export interface StudentWorkPhoto {
+export interface SavedRecording {
   id: string;
-  studentName: string;
-  hideName: boolean;
-  lessonId?: string;
-  originalDataUrl: string;
-  annotatedDataUrl?: string;
-  edits: ImageEditSettings;
-  annotations: AnnotationStroke[];
+  lessonId: string;
+  lessonTitle: string;
+  studentId?: string;
+  studentName?: string;
+  promptText: string;
+  transcript?: string;
+  audioDataUrl?: string;
+  audioBlob?: Blob;
+  mimeType: string;
+  durationSeconds: number;
   createdAt: number;
 }
 
 export interface ImageEditSettings {
   rotation: number;
-  brightness: number; // 50..150
-  contrast: number; // 50..150
+  brightness: number;
+  contrast: number;
   grayscale: boolean;
-  sharpen: number; // 0..100
-  perspectiveTiltX: number; // -25..25
-  perspectiveTiltY: number; // -25..25
-  crop: { x: number; y: number; w: number; h: number }; // 0..1 normalized
+  sharpen: number;
+  perspectiveTiltX: number;
+  perspectiveTiltY: number;
+  crop: { x: number; y: number; w: number; h: number };
+}
+
+export interface StudentWorkPhoto {
+  id: string;
+  lessonId?: string;
+  studentName: string;
+  hideName: boolean;
+  hideNameOnProjector?: boolean;
+  originalDataUrl: string;
+  annotatedDataUrl?: string;
+  imageDataUrl?: string;
+  edits: ImageEditSettings;
+  annotations: AnnotationStroke[];
+  annotationsJson?: string;
+  createdAt: number;
 }
 
 export type AnnotationTool =
   | 'pen'
+  | 'highlighter'
   | 'circle'
   | 'rect'
   | 'arrow'
   | 'underline'
-  | 'highlighter'
-  | 'laser'
-  | 'text'
   | 'check'
   | 'cross'
+  | 'text'
+  | 'laser'
   | 'eraser';
 
 export interface NormalizedPoint {
-  x: number; // 0..1
-  y: number; // 0..1
+  x: number;
+  y: number;
 }
 
 export interface AnnotationStroke {
   id: string;
   tool: AnnotationTool;
   color: string;
-  width: number; // relative 1..16
+  width: number;
   points: NormalizedPoint[];
   text?: string;
   createdAt: number;
@@ -632,9 +759,9 @@ export interface PresentationSyncState {
   lessonId: string;
   stage: LessonStage;
   slideIndex: number;
-  zoom: number; // 0.5..4.0
-  panX: number; // -1..1 normalized
-  panY: number; // -1..1 normalized
+  zoom: number;
+  panX: number;
+  panY: number;
   showAnswers: boolean;
   showHints: boolean;
   timerRunning: boolean;
@@ -655,4 +782,5 @@ export interface AppSettings {
   ttsAccent: 'en-GB' | 'en-US';
   customSignalingUrl: string;
   hideStudentNamesOnProjector: boolean;
+  graphicsQuality?: 'auto' | 'low' | 'standard' | 'high';
 }

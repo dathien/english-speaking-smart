@@ -12,7 +12,8 @@ import {
   X,
 } from 'lucide-react';
 import type { CambridgeLevel, Lesson } from '../../types';
-import { useGrade } from '../../context/GradeContext';
+import { CAMBRIDGE_LEVELS_ORDER, LEVEL_META } from '../../data/assets';
+import { useCambridge } from '../../context/CambridgeContext';
 import { GAMES_CATALOG, type GameMetadata } from './GameDatasets';
 import { CoreGamesSetA } from './CoreGamesSetA';
 import { CoreGamesSetB } from './CoreGamesSetB';
@@ -24,14 +25,12 @@ interface GamesHubProps {
   initialLevel?: CambridgeLevel;
 }
 
-export const GamesHub: React.FC<GamesHubProps> = ({ allLessons, initialLevel = 'starters' }) => {
-  const { stage, grade, markGameCompleted } = useGrade();
+export const GamesHub: React.FC<GamesHubProps> = ({ allLessons, initialLevel }) => {
+  const { level: globalLevel, markGameCompleted } = useCambridge();
   const [selectedGame, setSelectedGame] = useState<GameMetadata | null>(null);
-  const [level, setLevel] = useState<CambridgeLevel>(
-    grade === 'starters' || grade === 'movers' || grade === 'flyers' ? grade : initialLevel,
-  );
+  const [activeGameLevel, setActiveGameLevel] = useState<CambridgeLevel>(initialLevel || globalLevel);
   const [categoryFilter, setCategoryFilter] = useState<'all' | GameMetadata['category']>('all');
-  const [stageOnly, setStageOnly] = useState(false);
+  const [levelOnly, setLevelOnly] = useState(false);
   const [playMode, setPlayMode] = useState<'individual' | 'teams'>('individual');
   const [scoreA, setScoreA] = useState(0);
   const [scoreB, setScoreB] = useState(0);
@@ -49,15 +48,15 @@ export const GamesHub: React.FC<GamesHubProps> = ({ allLessons, initialLevel = '
   const filteredGames = useMemo(() => {
     return GAMES_CATALOG.filter((g) => {
       if (categoryFilter !== 'all' && g.category !== categoryFilter) return false;
-      if (stageOnly && !g.stages.includes(stage)) return false;
+      if (levelOnly && !g.cambridgeLevels.includes(globalLevel)) return false;
       return true;
     });
-  }, [categoryFilter, stageOnly, stage]);
+  }, [categoryFilter, levelOnly, globalLevel]);
 
   const sampleLesson = useMemo(() => {
-    const levelLessons = allLessons.filter((l) => l.level === level);
+    const levelLessons = allLessons.filter((l) => l.level === activeGameLevel);
     return levelLessons.find((l) => l.part === 2) || levelLessons[0] || allLessons[0];
-  }, [allLessons, level]);
+  }, [allLessons, activeGameLevel]);
 
   const customItems = useMemo(
     () =>
@@ -132,7 +131,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({ allLessons, initialLevel = '
             </button>
             <div>
               <p className="text-xs font-bold uppercase tracking-wider text-teal-700 dark:text-teal-400">
-                Trò chơi #{selectedGame.id} / 40
+                Trò chơi #{selectedGame.id} / 40 · {LEVEL_META[activeGameLevel].shortName} ({LEVEL_META[activeGameLevel].cefr})
               </p>
               <h1 className="text-2xl font-bold text-[#162C53] dark:text-white">
                 {selectedGame.nameEn} – {selectedGame.nameVi}
@@ -141,22 +140,21 @@ export const GamesHub: React.FC<GamesHubProps> = ({ allLessons, initialLevel = '
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {selectedGame.id <= 20 && (
-              <div className="flex rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5">
-                {(['starters', 'movers', 'flyers'] as const).map((lvl) => (
-                  <button
-                    key={lvl}
-                    type="button"
-                    onClick={() => setLevel(lvl)}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-bold capitalize ${
-                      level === lvl ? 'bg-[#162C53] text-white' : 'text-slate-700 dark:text-slate-300'
-                    }`}
-                  >
-                    {lvl}
-                  </button>
-                ))}
-              </div>
-            )}
+            {/* 7-Level Cambridge Selector inside game */}
+            <div className="flex flex-wrap rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5">
+              {CAMBRIDGE_LEVELS_ORDER.map((lvl) => (
+                <button
+                  key={lvl}
+                  type="button"
+                  onClick={() => setActiveGameLevel(lvl)}
+                  className={`rounded-lg px-2.5 py-1.5 text-xs font-bold ${
+                    activeGameLevel === lvl ? 'bg-[#162C53] text-white' : 'text-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  {LEVEL_META[lvl].shortName}
+                </button>
+              ))}
+            </div>
 
             {selectedGame.supportsTeams && (
               <button
@@ -241,7 +239,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({ allLessons, initialLevel = '
               rows={3}
               value={customContentText}
               onChange={(e) => setCustomContentText(e.target.value)}
-              placeholder="Ví dụ:&#10;renewable energy&#10;carbon footprint&#10;What makes a city livable?"
+              placeholder="Ví dụ:&#10;sustainability&#10;carbon footprint&#10;What makes a city livable?"
               className="mt-2 w-full rounded-xl border border-teal-300 dark:border-teal-700 bg-white dark:bg-slate-900 p-3 text-sm text-slate-900 dark:text-white"
             />
           </div>
@@ -253,11 +251,11 @@ export const GamesHub: React.FC<GamesHubProps> = ({ allLessons, initialLevel = '
           </div>
         )}
 
-        <div key={gameResetNonce}>
+        <div key={`${activeGameLevel}-${gameResetNonce}`}>
           {selectedGame.id <= 10 ? (
             <CoreGamesSetA
               gameId={selectedGame.id}
-              level={level}
+              level={activeGameLevel}
               customItems={customItems}
               sampleLesson={sampleLesson}
               onAwardPoint={handleAward}
@@ -265,15 +263,15 @@ export const GamesHub: React.FC<GamesHubProps> = ({ allLessons, initialLevel = '
           ) : selectedGame.id <= 20 ? (
             <CoreGamesSetB
               gameId={selectedGame.id}
-              level={level}
+              level={activeGameLevel}
               customItems={customItems}
               sampleLesson={sampleLesson}
               onAwardPoint={handleAward}
             />
           ) : selectedGame.id <= 30 ? (
-            <CoreGamesSetC gameId={selectedGame.id} stage={stage} onAwardPoint={handleAward} />
+            <CoreGamesSetC gameId={selectedGame.id} level={activeGameLevel} onAwardPoint={handleAward} />
           ) : (
-            <CoreGamesSetD gameId={selectedGame.id} stage={stage} onAwardPoint={handleAward} />
+            <CoreGamesSetD gameId={selectedGame.id} level={activeGameLevel} onAwardPoint={handleAward} />
           )}
         </div>
       </div>
@@ -281,34 +279,36 @@ export const GamesHub: React.FC<GamesHubProps> = ({ allLessons, initialLevel = '
   }
 
   // 40-Games Directory
-  const hasFilters = categoryFilter !== 'all' || stageOnly;
+  const hasFilters = categoryFilter !== 'all' || levelOnly;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
         <div>
           <p className="text-xs font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-400">
-            Đồng bộ theo cấp học & khối lớp · Chế độ cá nhân / 2 đội · Chỉnh sửa câu hỏi trực tiếp
+            Đồng bộ 7 cấp độ Cambridge (Starters → CAE) · Chế độ cá nhân / 2 đội · Chỉnh sửa trực tiếp
           </p>
           <h1 className="mt-1 text-2xl sm:text-3xl font-extrabold text-[#162C53] dark:text-white">
-            40 Trò chơi tiếng Anh tương tác
+            40 Trò chơi tiếng Anh Cambridge tương tác
           </h1>
           <p className="mt-1 text-[15px] text-slate-600 dark:text-slate-300">
-            Đủ 40 cơ chế chơi khác biệt cho Tiểu học, THCS, THPT và Cambridge Speaking – không trùng lặp.
+            Đủ 40 cơ chế chơi riêng biệt cho Starters, Movers, Flyers, KET, PET, FCE và CAE — không trùng lặp.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setStageOnly((v) => !v)}
+            onClick={() => setLevelOnly((v) => !v)}
             className={`rounded-xl px-3.5 py-2 text-sm font-semibold border whitespace-nowrap ${
-              stageOnly
+              levelOnly
                 ? 'bg-teal-700 border-teal-700 text-white'
                 : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
             }`}
           >
-            {stageOnly ? 'Đang lọc theo cấp đang chọn' : 'Lọc theo cấp đang chọn'}
+            {levelOnly
+              ? `Đang lọc riêng ${LEVEL_META[globalLevel].shortName}`
+              : `Lọc riêng ${LEVEL_META[globalLevel].shortName}`}
           </button>
 
           {hasFilters && (
@@ -316,11 +316,11 @@ export const GamesHub: React.FC<GamesHubProps> = ({ allLessons, initialLevel = '
               type="button"
               onClick={() => {
                 setCategoryFilter('all');
-                setStageOnly(false);
+                setLevelOnly(false);
               }}
               className="inline-flex items-center gap-1 rounded-xl px-3.5 py-2 text-sm font-semibold text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 whitespace-nowrap"
             >
-              <X className="w-4 h-4" /> Xóa các bộ lọc đang áp dụng
+              <X className="w-4 h-4" /> Xóa bộ lọc
             </button>
           )}
         </div>
@@ -333,8 +333,8 @@ export const GamesHub: React.FC<GamesHubProps> = ({ allLessons, initialLevel = '
             ['all', 'Tất cả (40)'],
             ['speaking', 'Speaking & Tranh biện'],
             ['vocabulary', 'Từ vựng & Idioms'],
-            ['grammar', 'Ngữ pháp & Viết lại câu'],
-            ['exam-prep', 'Ôn thi 10 & THPT'],
+            ['grammar', 'Ngữ pháp & Use of English'],
+            ['exam-prep', 'Luyện thi Cambridge'],
             ['story', 'Kể chuyện'],
             ['classroom', 'Lớp học sôi động'],
           ] as const
@@ -360,6 +360,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({ allLessons, initialLevel = '
             key={game.id}
             type="button"
             onClick={() => {
+              setActiveGameLevel(globalLevel);
               setSelectedGame(game);
               setScoreA(0);
               setScoreB(0);

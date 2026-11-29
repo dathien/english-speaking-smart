@@ -1,217 +1,212 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { jsPDF } from 'jspdf';
 import * as XLSX from 'xlsx';
 import JSZip from 'jszip';
 import {
+  AlertTriangle,
   Award,
   CheckCircle2,
   ClipboardCheck,
+  Clock,
   FileDown,
   FileSpreadsheet,
   FileText,
+  Flag,
   GraduationCap,
-  Layers,
+  Play,
+  RotateCcw,
+  ShieldCheck,
   Shuffle,
-  Sparkles,
-  Table2,
+  Volume2,
+  Wrench,
 } from 'lucide-react';
-import type { CognitiveLevel, Lesson, QuestionBankItem, SkillType } from '../types';
-import { useGrade } from '../context/GradeContext';
-import { getGradeLabel } from '../data/assets';
-import { K12_CURRICULUM_UNITS } from '../data/curriculumK12Data';
+import type { CambridgeLevel, Lesson, QuestionBankItem } from '../types';
+import { CAMBRIDGE_LEVELS_ORDER, LEVEL_META, isYLELevel } from '../data/assets';
+import { CAMBRIDGE_THEMATIC_UNITS } from '../data/cambridgeCurriculumData';
+import { CAMBRIDGE_SPEAKING_SETS } from '../data/cambridgeSpeakingSets';
+import { VIRTUAL_WORLD_ENVS } from '../data/virtualWorldData';
+import { useCambridge } from '../context/CambridgeContext';
+import { speakText } from '../engines/SpeakingEngine';
 import { MockTestCenter } from './MockTestCenter';
 
 interface AssessmentCenterProps {
   allCambridgeLessons: Lesson[];
+  onOpenLessonEditor?: (lesson: Lesson) => void;
 }
 
-type AssessmentTab = 'bank' | 'generator' | 'matrix' | 'exam-prep' | 'cambridge';
+type AssessmentTab = 'mock-test' | 'bank' | 'generator' | 'validator';
 
-const COGNITIVE_LABELS: Record<CognitiveLevel, string> = {
-  'nhan-biet': 'Nhận biết',
-  'thong-hieu': 'Thông hiểu',
-  'van-dung': 'Vận dụng',
-  'van-dung-cao': 'Vận dụng cao',
-};
-
-/** Build rich multi-grade Question Bank directly from K-12 curriculum + specialized Grade 9 & Grade 12 exam items */
-function buildQuestionBank(): QuestionBankItem[] {
+/** Build 100% Cambridge Question Bank across all 7 levels with sharedContextId preservation */
+function buildCambridgeQuestionBank(): QuestionBankItem[] {
   const items: QuestionBankItem[] = [];
 
-  K12_CURRICULUM_UNITS.forEach((unit) => {
-    // 1. Vocabulary MCQ (Nhận biết)
-    const firstVocab = unit.vocabulary[0];
-    if (firstVocab) {
+  CAMBRIDGE_THEMATIC_UNITS.forEach((unit) => {
+    // 1. Vocabulary MCQ
+    const v0 = unit.vocabulary[0];
+    if (v0) {
       const distractors = unit.vocabulary.slice(1, 4).map((v) => v.meaningVi);
       items.push({
-        id: `qb-${unit.code}-v1`,
-        stage: unit.stage,
-        grade: unit.grade,
+        id: `qb-${unit.id}-v1`,
+        programId: 'cambridge-english',
+        cambridgeLevel: unit.cambridgeLevel,
+        cefrLevel: unit.cefrLevel,
         unitCode: unit.code,
+        topic: unit.topicEn,
         skill: 'vocabulary',
-        cognitiveLevel: 'nhan-biet',
+        examPart: `${LEVEL_META[unit.cambridgeLevel].shortName} Vocabulary`,
+        taskType: 'Multiple Choice',
+        difficulty: unit.difficulty,
+        materialCategory: 'original-practice',
         questionType: 'mcq',
-        stem: `Choose the Vietnamese meaning of "${firstVocab.word}" (${firstVocab.phonetic}) in ${unit.title}:`,
-        options: [firstVocab.meaningVi, ...distractors].slice(0, 4),
-        answer: firstVocab.meaningVi,
-        explanationVi: `"${firstVocab.word}" có nghĩa là "${firstVocab.meaningVi}". Ví dụ: ${firstVocab.example}`,
-        points: 0.5,
-        examTag: unit.examPrepTag,
+        stem: `Choose the accurate Vietnamese meaning of "${v0.word}" (${v0.phonetic}) in the topic "${unit.topicEn}":`,
+        options: [v0.meaningVi, ...distractors].slice(0, 4),
+        answer: v0.meaningVi,
+        explanationVi: `"${v0.word}" có nghĩa là "${v0.meaningVi}". Ví dụ: ${v0.example}`,
+        points: 1,
       });
     }
 
-    // 2. Listening MCQ (Thông hiểu)
-    const lq = unit.listening.questions[0];
-    if (lq) {
+    // 2. Listening questions sharing the same audio script (sharedContextId protects order!)
+    unit.listening.questions.forEach((lq, idx) => {
       items.push({
-        id: `qb-${unit.code}-l1`,
-        stage: unit.stage,
-        grade: unit.grade,
+        id: `qb-${unit.id}-l${idx + 1}`,
+        programId: 'cambridge-english',
+        cambridgeLevel: unit.cambridgeLevel,
+        cefrLevel: unit.cefrLevel,
         unitCode: unit.code,
+        topic: unit.topicEn,
         skill: 'listening',
-        cognitiveLevel: 'thong-hieu',
+        examPart: unit.listening.examPart,
+        taskType: unit.listening.taskType,
+        difficulty: unit.difficulty,
+        materialCategory: unit.listening.materialCategory,
+        sharedContextId: `audio-${unit.id}`,
+        sharedContextText: unit.listening.script,
         questionType: 'mcq',
-        stem: `[Listening – ${unit.code}] ${lq.prompt}`,
+        stem: lq.prompt,
         options: lq.options,
         answer: lq.answer,
         explanationVi: lq.explanationVi,
-        points: 1.0,
-        examTag: unit.examPrepTag,
+        points: 1,
       });
-    }
+    });
 
-    // 3. Reading MCQ (Vận dụng)
-    const rq = unit.reading.questions[0];
-    if (rq) {
+    // 3. Reading questions sharing the same reading passage (sharedContextId protects order!)
+    unit.reading.questions.forEach((rq, idx) => {
       items.push({
-        id: `qb-${unit.code}-r1`,
-        stage: unit.stage,
-        grade: unit.grade,
+        id: `qb-${unit.id}-r${idx + 1}`,
+        programId: 'cambridge-english',
+        cambridgeLevel: unit.cambridgeLevel,
+        cefrLevel: unit.cefrLevel,
         unitCode: unit.code,
+        topic: unit.topicEn,
         skill: 'reading',
-        cognitiveLevel: 'van-dung',
+        examPart: unit.reading.examPart,
+        taskType: unit.reading.taskType,
+        difficulty: unit.difficulty,
+        materialCategory: unit.reading.materialCategory,
+        sharedContextId: `reading-${unit.id}`,
+        sharedContextText: unit.reading.passage,
         questionType: 'mcq',
-        stem: `[Reading – ${unit.reading.title}] ${rq.prompt}`,
+        stem: rq.prompt,
         options: rq.options,
         answer: rq.answer,
         explanationVi: rq.explanationVi,
-        points: 1.0,
-        examTag: unit.examPrepTag,
+        points: 1,
+      });
+    });
+
+    // 4. Use of English (for FCE & CAE)
+    if (unit.useOfEnglish) {
+      unit.useOfEnglish.questions.forEach((uq, idx) => {
+        items.push({
+          id: `qb-${unit.id}-uoe${idx + 1}`,
+          programId: 'cambridge-english',
+          cambridgeLevel: unit.cambridgeLevel,
+          cefrLevel: unit.cefrLevel,
+          unitCode: unit.code,
+          topic: unit.topicEn,
+          skill: 'use-of-english',
+          examPart: unit.useOfEnglish!.taskLabel,
+          taskType: unit.useOfEnglish!.taskType,
+          difficulty: 'advanced',
+          materialCategory: 'official-format',
+          questionType: uq.options ? 'mcq' : 'word-formation',
+          stem: uq.prompt,
+          options: uq.options,
+          answer: uq.answer,
+          explanationVi: uq.explanationVi,
+          points: 1,
+        });
       });
     }
 
-    // 4. Sentence Transformation (Vận dụng cao)
+    // 5. Grammar / Writing Sentence Transformation
     const rw = unit.writing.sentenceTransformations[0];
     if (rw) {
       items.push({
-        id: `qb-${unit.code}-w1`,
-        stage: unit.stage,
-        grade: unit.grade,
+        id: `qb-${unit.id}-w1`,
+        programId: 'cambridge-english',
+        cambridgeLevel: unit.cambridgeLevel,
+        cefrLevel: unit.cefrLevel,
         unitCode: unit.code,
+        topic: unit.topicEn,
         skill: 'writing',
-        cognitiveLevel: 'van-dung-cao',
+        examPart: unit.writing.examPart,
+        taskType: 'Sentence Transformation',
+        difficulty: unit.difficulty,
+        materialCategory: unit.writing.materialCategory,
         questionType: 'rewrite',
         stem: `Rewrite the sentence keeping the same meaning: "${rw.original}" → ${rw.cue}`,
         answer: rw.answer,
         explanationVi: rw.explanationVi,
-        points: 1.5,
-        examTag: unit.examPrepTag,
+        points: 2,
       });
     }
   });
 
-  // Extra authentic Grade 9 Entrance & Grade 12 National Exam items
-  items.push(
-    {
-      id: 'qb-exam9-1',
-      stage: 'lower-secondary',
-      grade: 'grade-9',
-      unitCode: 'EXAM-10',
-      skill: 'pronunciation',
-      cognitiveLevel: 'nhan-biet',
-      questionType: 'mcq',
-      stem: '[Thi vào 10] Mark the letter A, B, C, or D whose underlined vowel is pronounced differently: artisan, handicraft, helper, attract',
-      options: ['artisan (/ɑː/)', 'handicraft (/æ/)', 'attract (/æ/)', 'bamboo (/æ/)'],
-      answer: 'artisan (/ɑː/)',
-      explanationVi: 'artisan phát âm /ɑː/, các phương án còn lại phát âm /æ/.',
-      points: 0.5,
-      examTag: 'grade-9-entrance',
-    },
-    {
-      id: 'qb-exam9-2',
-      stage: 'lower-secondary',
-      grade: 'grade-9',
-      unitCode: 'EXAM-10',
-      skill: 'grammar',
-      cognitiveLevel: 'thong-hieu',
-      questionType: 'mcq',
-      stem: '[Thi vào 10] The community library ___ we often borrow bilingual books was renovated last year.',
-      options: ['where', 'which', 'who', 'whose'],
-      answer: 'where',
-      explanationVi: 'Chỉ nơi chốn làm trạng ngữ trong mệnh đề quan hệ -> dùng "where".',
-      points: 0.5,
-      examTag: 'grade-9-entrance',
-    },
-    {
-      id: 'qb-exam12-1',
-      stage: 'upper-secondary',
-      grade: 'grade-12',
-      unitCode: 'EXAM-THPT',
-      skill: 'grammar',
-      cognitiveLevel: 'van-dung',
-      questionType: 'mcq',
-      stem: '[Tốt nghiệp THPT] Candidates are advised to get their cover letters ___ carefully before attending an interview.',
-      options: ['proofread', 'proofreading', 'to proofread', 'proofreads'],
-      answer: 'proofread',
-      explanationVi: 'Cấu trúc bị động sai khiến: get + O(vật) + V3/ed (proofread).',
-      points: 1.0,
-      examTag: 'grade-12-national',
-    },
-    {
-      id: 'qb-exam12-2',
-      stage: 'upper-secondary',
-      grade: 'grade-12',
-      unitCode: 'EXAM-THPT',
-      skill: 'vocabulary',
-      cognitiveLevel: 'van-dung-cao',
-      questionType: 'mcq',
-      stem: '[Tốt nghiệp THPT] To thrive in an AI-assisted workplace, graduates must embrace ___ learning throughout their careers.',
-      options: ['lifelong', 'lifetime', 'long-lived', 'everlasting'],
-      answer: 'lifelong',
-      explanationVi: 'Collocation chuẩn: lifelong learning (học tập suốt đời).',
-      points: 1.0,
-      examTag: 'grade-12-national',
-    },
-  );
-
   return items;
 }
 
-const ALL_QUESTIONS = buildQuestionBank();
+/** Smart context-preserving shuffle: keeps shared reading/listening groups contiguous and ordered! */
+function smartShufflePreservingSharedContext(questions: QuestionBankItem[]): QuestionBankItem[] {
+  const blocks: QuestionBankItem[][] = [];
+  const groupMap = new Map<string, QuestionBankItem[]>();
 
-function shuffleArray<T>(arr: T[], seedOffset: number): T[] {
-  const copy = [...arr];
-  let seed = 101 + seedOffset * 97;
-  for (let i = copy.length - 1; i > 0; i--) {
-    seed = (seed * 9301 + 49297) % 233280;
-    const j = seed % (i + 1);
-    [copy[i], copy[j]] = [copy[j], copy[i]];
+  questions.forEach((q) => {
+    if (q.sharedContextId) {
+      const existing = groupMap.get(q.sharedContextId);
+      if (existing) {
+        existing.push(q);
+      } else {
+        const arr = [q];
+        groupMap.set(q.sharedContextId, arr);
+        blocks.push(arr);
+      }
+    } else {
+      blocks.push([q]);
+    }
+  });
+
+  // Fisher-Yates shuffle on blocks (never breaking questions within the same passage/audio)
+  for (let i = blocks.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [blocks[i], blocks[j]] = [blocks[j], blocks[i]];
   }
-  return copy;
+
+  return blocks.flat();
 }
 
-/** Generate a real minimal valid .docx file using JSZip (already installed) */
-async function downloadDocxFile(filename: string, title: string, lines: string[]) {
-  const escapeXml = (s: string) =>
-    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+function escapeXml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
 
-  const paragraphs = [title, '', ...lines]
-    .map(
-      (line) =>
-        `<w:p><w:r><w:t xml:space="preserve">${escapeXml(line)}</w:t></w:r></w:p>`,
-    )
-    .join('');
-
+async function exportExamDocx(title: string, questions: QuestionBankItem[], includeAnswers: boolean) {
   const zip = new JSZip();
   zip.file(
     '[Content_Types].xml',
@@ -222,322 +217,740 @@ async function downloadDocxFile(filename: string, title: string, lines: string[]
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
 </Types>`,
   );
-  zip.file(
-    '_rels/.rels',
+  zip.folder('_rels')?.file(
+    '.rels',
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
 </Relationships>`,
   );
-  zip.file(
-    'word/document.xml',
+
+  const lines: string[] = [
+    `ENGLISH SMART – CAMBRIDGE ENGLISH PRACTICE TEST`,
+    title,
+    `Luu y: Day la de luyen tap mo phong theo dinh dang Cambridge, khong phai de thi chinh thuc.`,
+    `Ho va ten thi sinh: .......................................  Lop: ...........  Ngay: ..../..../2026`,
+    ``,
+  ];
+
+  let lastCtx = '';
+  questions.forEach((q, idx) => {
+    if (q.sharedContextId && q.sharedContextText && q.sharedContextId !== lastCtx) {
+      lastCtx = q.sharedContextId;
+      lines.push(`[NGU CANH / DOAN VAN / BAI NGHE CHUNG - ${q.examPart}]`);
+      lines.push(q.sharedContextText);
+      lines.push('');
+    }
+    lines.push(`Question ${idx + 1} (${q.examPart} | ${q.points} pt): ${q.stem}`);
+    if (q.options) {
+      q.options.forEach((opt, oi) => {
+        lines.push(`   ${String.fromCharCode(65 + oi)}. ${opt}`);
+      });
+    }
+    lines.push('');
+  });
+
+  if (includeAnswers) {
+    lines.push('================ ANSWER KEY & EXPLANATIONS ================');
+    questions.forEach((q, idx) => {
+      lines.push(`Q${idx + 1}: ${q.answer} — ${q.explanationVi}`);
+    });
+  }
+
+  const bodyXml = lines
+    .map((line) => `<w:p><w:r><w:t xml:space="preserve">${escapeXml(line)}</w:t></w:r></w:p>`)
+    .join('');
+
+  zip.folder('word')?.file(
+    'document.xml',
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-  <w:body>${paragraphs}</w:body>
+  <w:body>${bodyXml}<w:sectPr/></w:body>
 </w:document>`,
   );
 
-  const blob = await zip.generateAsync({
-    type: 'blob',
-    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  });
+  const blob = await zip.generateAsync({ type: 'blob' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = filename;
+  a.download = `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.docx`;
   a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  URL.revokeObjectURL(url);
 }
 
-export const AssessmentCenter: React.FC<AssessmentCenterProps> = ({ allCambridgeLessons }) => {
-  const { stage, grade } = useGrade();
+export const AssessmentCenter: React.FC<AssessmentCenterProps> = ({
+  allCambridgeLessons,
+  onOpenLessonEditor,
+}) => {
+  const { level, markMockTestCompleted } = useCambridge();
+  const [activeTab, setActiveTab] = useState<AssessmentTab>('mock-test');
 
-  const [activeTab, setActiveTab] = useState<AssessmentTab>(
-    stage === 'cambridge'
-      ? 'cambridge'
-      : grade === 'grade-9' || grade === 'grade-12'
-        ? 'exam-prep'
-        : 'bank',
-  );
-  const [skillFilter, setSkillFilter] = useState<SkillType | 'all'>('all');
-  const [cogFilter, setCogFilter] = useState<CognitiveLevel | 'all'>('all');
-  const [scopeAllGrades, setScopeAllGrades] = useState(false);
+  const questionBank = useMemo(() => buildCambridgeQuestionBank(), []);
 
-  // Exam Generator & Shuffler state
-  const [examTitle, setExamTitle] = useState(`Đề kiểm tra Tiếng Anh ${getGradeLabel(grade)} – Chuẩn GDPT 2018`);
-  const [examMinutes, setExamMinutes] = useState(45);
-  const [variantCount, setVariantCount] = useState(4);
-  const [activeVariantIdx, setActiveVariantIdx] = useState(0);
-  const [showAnswerKey, setShowAnswerKey] = useState(true);
-  const [exportNotice, setExportNotice] = useState('');
+  // --- Tab 1: Interactive Cambridge Mock Test (7 Levels) ---
+  const [mockSubMode, setMockSubMode] = useState<'written' | 'yle-speaking'>('written');
+  const [mockLevel, setMockLevel] = useState<CambridgeLevel>(level);
+  const [mockSkill, setMockSkill] = useState<'all' | 'listening' | 'reading' | 'vocabulary' | 'use-of-english' | 'writing'>('all');
+  const [mockStarted, setMockStarted] = useState(false);
+  const [mockSubmitted, setMockSubmitted] = useState(false);
+  const [mockSecondsLeft, setMockSecondsLeft] = useState(900);
+  const [currentQIdx, setCurrentQIdx] = useState(0);
+  const [userAnswers, setUserAnswers] = useState<Record<string, string>>({});
+  const [flaggedIds, setFlaggedIds] = useState<string[]>([]);
 
-  // Quick interactive test state for Exam Prep tab
-  const [prepAnswers, setPrepAnswers] = useState<Record<string, string>>({});
-  const [prepSubmitted, setPrepSubmitted] = useState(false);
+  useEffect(() => {
+    setMockLevel(level);
+  }, [level]);
 
-  const filteredQuestions = useMemo(() => {
-    return ALL_QUESTIONS.filter((q) => {
-      if (!scopeAllGrades && stage !== 'cambridge') {
-        if (q.grade !== grade && q.stage !== stage) return false;
-      }
-      if (skillFilter !== 'all' && q.skill !== skillFilter) return false;
-      if (cogFilter !== 'all' && q.cognitiveLevel !== cogFilter) return false;
+  const mockQuestions = useMemo(() => {
+    const pool = questionBank.filter((q) => {
+      if (q.cambridgeLevel !== mockLevel) return false;
+      if (mockSkill !== 'all' && q.skill !== mockSkill) return false;
       return true;
     });
-  }, [grade, stage, scopeAllGrades, skillFilter, cogFilter]);
+    return pool.slice(0, 12);
+  }, [questionBank, mockLevel, mockSkill]);
 
-  const examSourceQuestions = useMemo(() => {
-    const exact = ALL_QUESTIONS.filter((q) => q.grade === grade);
-    if (exact.length >= 6) return exact.slice(0, 10);
-    const stageMatch = ALL_QUESTIONS.filter((q) => q.stage === stage);
-    if (stageMatch.length >= 4) return stageMatch.slice(0, 10);
-    return ALL_QUESTIONS.slice(0, 10);
-  }, [grade, stage]);
+  useEffect(() => {
+    if (!mockStarted || mockSubmitted) return;
+    const id = window.setInterval(() => {
+      setMockSecondsLeft((s) => {
+        if (s <= 1) {
+          setMockSubmitted(true);
+          return 0;
+        }
+        return s - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [mockStarted, mockSubmitted]);
 
-  const shuffledVariants = useMemo(() => {
-    return Array.from({ length: variantCount }, (_, i) => {
-      const code = String(101 + i);
-      const questions = shuffleArray(examSourceQuestions, i + 1).map((q, qIdx) => ({
-        ...q,
-        options: q.options ? shuffleArray(q.options, i * 17 + qIdx) : undefined,
-      }));
-      return { code, questions };
+  const startMockTest = () => {
+    setMockStarted(true);
+    setMockSubmitted(false);
+    setCurrentQIdx(0);
+    setUserAnswers({});
+    setFlaggedIds([]);
+    setMockSecondsLeft(mockSkill === 'all' ? 900 : 480);
+  };
+
+  const mockScoreResult = useMemo(() => {
+    let correct = 0;
+    mockQuestions.forEach((q) => {
+      const ans = (userAnswers[q.id] || '').trim().toLowerCase().replace(/[.,!?]/g, '');
+      const exp = q.answer.trim().toLowerCase().replace(/[.,!?]/g, '');
+      if (ans && ans === exp) correct += 1;
     });
-  }, [examSourceQuestions, variantCount]);
+    const total = Math.max(1, mockQuestions.length);
+    const pct = Math.round((correct / total) * 100);
+    const shields = Math.max(1, Math.min(5, Math.ceil((pct / 100) * 5)));
+    return { correct, total, pct, shields };
+  }, [mockQuestions, userAnswers]);
 
-  const currentVariant = shuffledVariants[activeVariantIdx] || shuffledVariants[0];
+  const handleSubmitMock = () => {
+    setMockSubmitted(true);
+    markMockTestCompleted(`mock-${mockLevel}-${mockSkill}`);
+  };
 
-  // Auto-computed Exam Matrix & Specification counts
-  const matrixRows = useMemo(() => {
-    const skills: SkillType[] = ['vocabulary', 'pronunciation', 'grammar', 'listening', 'reading', 'writing'];
-    return skills
-      .map((skill) => {
-        const list = examSourceQuestions.filter((q) => q.skill === skill);
-        return {
-          skill,
-          nb: list.filter((q) => q.cognitiveLevel === 'nhan-biet').length,
-          th: list.filter((q) => q.cognitiveLevel === 'thong-hieu').length,
-          vd: list.filter((q) => q.cognitiveLevel === 'van-dung').length,
-          vdc: list.filter((q) => q.cognitiveLevel === 'van-dung-cao').length,
-          total: list.length,
-          points: list.reduce((acc, q) => acc + q.points, 0),
-        };
-      })
-      .filter((r) => r.total > 0);
-  }, [examSourceQuestions]);
+  // --- Tab 2: Question Bank filters ---
+  const [bankLevel, setBankLevel] = useState<'all' | CambridgeLevel>(level);
+  const [bankSkill, setBankSkill] = useState<'all' | QuestionBankItem['skill']>('all');
+  const [bankDiff, setBankDiff] = useState<'all' | QuestionBankItem['difficulty']>('all');
 
-  const examPrepQuestions = useMemo(() => {
-    const tag = grade === 'grade-9' ? 'grade-9-entrance' : 'grade-12-national';
-    const tagged = ALL_QUESTIONS.filter((q) => q.examTag === tag);
-    return tagged.length > 0 ? tagged : ALL_QUESTIONS.filter((q) => q.stage === 'upper-secondary');
-  }, [grade]);
+  const filteredBank = useMemo(() => {
+    return questionBank.filter((q) => {
+      if (bankLevel !== 'all' && q.cambridgeLevel !== bankLevel) return false;
+      if (bankSkill !== 'all' && q.skill !== bankSkill) return false;
+      if (bankDiff !== 'all' && q.difficulty !== bankDiff) return false;
+      return true;
+    });
+  }, [questionBank, bankLevel, bankSkill, bankDiff]);
 
-  const handleExportWord = async () => {
-    const lines: string[] = [
-      `Thời gian làm bài: ${examMinutes} phút · Mã đề: ${currentVariant.code}`,
-      'Học liệu tham khảo & đề kiểm tra tự tạo bởi ENGLISH SMART (Không phải đề thi chính thức của Bộ GD&ĐT).',
-      '------------------------------------------------------------',
-      ...currentVariant.questions.flatMap((q, i) => [
-        `Câu ${i + 1} (${COGNITIVE_LABELS[q.cognitiveLevel]} - ${q.points}đ): ${q.stem}`,
-        ...(q.options ? q.options.map((o, oi) => `   ${String.fromCharCode(65 + oi)}. ${o}`) : ['   → Viết câu trả lời của em...']),
-        '',
-      ]),
-      '=== ĐÁP ÁN & GIẢI THÍCH ===',
-      ...currentVariant.questions.map((q, i) => `Câu ${i + 1}: ${q.answer} — ${q.explanationVi}`),
-      '',
-      'Copyright © 2026 – Phát triển bởi Thầy Hồ Nguyễn Đa Thiện.',
-    ];
-    await downloadDocxFile(`ENGLISH-SMART-De-${currentVariant.code}.docx`, examTitle, lines);
-    setExportNotice(`Đã xuất đề thi Mã đề ${currentVariant.code} sang định dạng Word (.docx)!`);
+  // --- Tab 3: Smart Exam Generator ---
+  const [genLevel, setGenLevel] = useState<CambridgeLevel>(level);
+  const [genCount, setGenCount] = useState(12);
+  const [genTitle, setGenTitle] = useState(`Cambridge ${LEVEL_META[level].shortName} Practice Test`);
+  const [generatedExam, setGeneratedExam] = useState<QuestionBankItem[]>([]);
+  const [showGenAnswers, setShowGenAnswers] = useState(true);
+
+  const handleGenerateExam = (shuffle: boolean) => {
+    const pool = questionBank.filter((q) => q.cambridgeLevel === genLevel);
+    const base = pool.slice(0, genCount);
+    const result = shuffle ? smartShufflePreservingSharedContext(base) : base;
+    setGeneratedExam(result);
+    setGenTitle(`Cambridge ${LEVEL_META[genLevel].name} Practice Test (${result.length} Questions)`);
   };
 
   const handleExportPdf = () => {
     const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+    let y = 44;
     doc.setFontSize(15);
-    doc.text(`ENGLISH SMART - Exam Code ${currentVariant.code}`, 40, 48);
+    doc.text('ENGLISH SMART - CAMBRIDGE PRACTICE TEST', 40, y);
+    y += 20;
+    doc.setFontSize(12);
+    doc.text(genTitle, 40, y);
+    y += 22;
     doc.setFontSize(10);
-    doc.text(`Duration: ${examMinutes} mins | Grade: ${getGradeLabel(grade)}`, 40, 66);
-
-    let y = 92;
-    currentVariant.questions.forEach((q, idx) => {
-      if (y > 740) {
+    generatedExam.forEach((q, idx) => {
+      if (y > 760) {
         doc.addPage();
-        y = 48;
+        y = 44;
       }
-      const stemLines = doc.splitTextToSize(`Q${idx + 1}. ${q.stem}`, 510);
-      doc.text(stemLines, 40, y);
-      y += stemLines.length * 14 + 4;
+      const wrapped = doc.splitTextToSize(`Q${idx + 1} (${q.examPart}): ${q.stem}`, 510) as string[];
+      doc.text(wrapped, 40, y);
+      y += wrapped.length * 13 + 4;
       if (q.options) {
-        q.options.forEach((opt, oi) => {
-          const optLines = doc.splitTextToSize(`   ${String.fromCharCode(65 + oi)}. ${opt}`, 490);
-          doc.text(optLines, 48, y);
-          y += optLines.length * 13;
+        q.options.forEach((o, oi) => {
+          doc.text(`   ${String.fromCharCode(65 + oi)}. ${o}`, 48, y);
+          y += 12;
         });
       }
-      y += 10;
+      y += 6;
     });
-
-    doc.addPage();
-    doc.setFontSize(13);
-    doc.text(`Answer Key - Code ${currentVariant.code}`, 40, 48);
-    doc.setFontSize(10);
-    let ay = 72;
-    currentVariant.questions.forEach((q, idx) => {
-      const ansLine = doc.splitTextToSize(`Q${idx + 1}: ${q.answer}`, 510);
-      doc.text(ansLine, 40, ay);
-      ay += ansLine.length * 14 + 4;
-    });
-    doc.save(`ENGLISH-SMART-Exam-${currentVariant.code}.pdf`);
-    setExportNotice(`Đã xuất đề thi Mã đề ${currentVariant.code} sang tệp PDF!`);
+    doc.save(`${genTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`);
   };
 
   const handleExportExcel = () => {
-    const wb = XLSX.utils.book_new();
-    const matrixSheet = XLSX.utils.json_to_sheet(
-      matrixRows.map((r) => ({
-        'Kỹ năng / Nội dung': r.skill.toUpperCase(),
-        'Nhận biết': r.nb,
-        'Thông hiểu': r.th,
-        'Vận dụng': r.vd,
-        'Vận dụng cao': r.vdc,
-        'Tổng câu': r.total,
-        'Tổng điểm': r.points,
+    const ws = XLSX.utils.json_to_sheet(
+      generatedExam.map((q, idx) => ({
+        STT: idx + 1,
+        Level: LEVEL_META[q.cambridgeLevel].shortName,
+        CEFR: q.cefrLevel,
+        Skill: q.skill,
+        Part: q.examPart,
+        SharedGroup: q.sharedContextId || '',
+        Question: q.stem,
+        Options: q.options ? q.options.join(' | ') : '',
+        Answer: q.answer,
+        Explanation: q.explanationVi,
+        Points: q.points,
       })),
     );
-    const keySheet = XLSX.utils.json_to_sheet(
-      shuffledVariants.flatMap((v) =>
-        v.questions.map((q, i) => ({
-          'Mã đề': v.code,
-          'Câu': i + 1,
-          'Mức độ': COGNITIVE_LABELS[q.cognitiveLevel],
-          'Kỹ năng': q.skill,
-          'Đáp án đúng': q.answer,
-          'Giải thích': q.explanationVi,
-        })),
-      ),
-    );
-    XLSX.utils.book_append_sheet(wb, matrixSheet, 'MaTranDe');
-    XLSX.utils.book_append_sheet(wb, keySheet, 'DapAnTronDe');
-    XLSX.writeFile(wb, `ENGLISH-SMART-MaTran-DapAn-${grade}.xlsx`);
-    setExportNotice('Đã xuất Ma trận đề & Bảng đáp án trộn đề sang tệp Excel (.xlsx)!');
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'CambridgeExam');
+    XLSX.writeFile(wb, `${genTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.xlsx`);
   };
+
+  const handleExportJson = () => {
+    const blob = new Blob([JSON.stringify({ title: genTitle, level: genLevel, questions: generatedExam }, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${genTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // --- Tab 4: Automated Data Quality Validator ---
+  const [fixedIssueIds, setFixedIssueIds] = useState<string[]>([]);
+
+  const qualityReport = useMemo(() => {
+    const issues: Array<{
+      id: string;
+      severity: 'error' | 'warning';
+      source: string;
+      message: string;
+      lessonRef?: Lesson;
+    }> = [];
+
+    // 1. Check duplicate IDs across Thematic Units
+    const seenIds = new Set<string>();
+    CAMBRIDGE_THEMATIC_UNITS.forEach((u) => {
+      if (seenIds.has(u.id)) {
+        issues.push({ id: `dup-${u.id}`, severity: 'error', source: u.code, message: `Trùng mã bài học ${u.id}` });
+      }
+      seenIds.add(u.id);
+      if (!u.heroImage) {
+        issues.push({ id: `img-${u.id}`, severity: 'error', source: u.code, message: 'Thiếu hình ảnh minh họa chính.' });
+      }
+      if (u.vocabulary.length < 4) {
+        issues.push({ id: `voc-${u.id}`, severity: 'warning', source: u.code, message: 'Số lượng từ vựng dưới 4 mục.' });
+      }
+      if ((u.cambridgeLevel === 'fce' || u.cambridgeLevel === 'cae') && !u.useOfEnglish) {
+        issues.push({ id: `uoe-${u.id}`, severity: 'error', source: u.code, message: 'Thiếu phần Use of English cho FCE/CAE.' });
+      }
+    });
+
+    // 2. Check Speaking Sets
+    CAMBRIDGE_SPEAKING_SETS.forEach((s) => {
+      if (!s.questions.length || !s.examinerScript) {
+        issues.push({ id: `spk-${s.id}`, severity: 'error', source: s.code, message: 'Thiếu câu hỏi hoặc lời dẫn giám khảo.' });
+      }
+    });
+
+    // 3. Check Question Bank missing answers/explanations
+    questionBank.forEach((q) => {
+      if (!q.answer.trim()) {
+        issues.push({ id: `ans-${q.id}`, severity: 'error', source: q.id, message: 'Câu hỏi chưa có đáp án chuẩn.' });
+      }
+    });
+
+    // 4. Check YLE & Custom Lessons
+    allCambridgeLessons.forEach((l) => {
+      if (!l.vocabulary.length || !l.questions.length) {
+        issues.push({
+          id: `les-${l.id}`,
+          severity: 'warning',
+          source: l.code,
+          message: `Bài "${l.title}" cần bổ sung thêm từ vựng hoặc câu hỏi nói.`,
+          lessonRef: l,
+        });
+      }
+    });
+
+    // 5. Check 30 Virtual World Environments
+    VIRTUAL_WORLD_ENVS.forEach((vw) => {
+      if (!vw.heroImage || !vw.tasks.length) {
+        issues.push({ id: `vw-${vw.id}`, severity: 'error', source: `2D/3D #${vw.index}`, message: `Bối cảnh ${vw.nameEn} thiếu ảnh hoặc nhiệm vụ.` });
+      }
+    });
+
+    return {
+      totalUnits: CAMBRIDGE_THEMATIC_UNITS.length,
+      totalSpeakingSets: CAMBRIDGE_SPEAKING_SETS.length + allCambridgeLessons.length,
+      totalQuestions: questionBank.length,
+      totalWorlds: VIRTUAL_WORLD_ENVS.length,
+      issues: issues.filter((i) => !fixedIssueIds.includes(i.id)),
+    };
+  }, [questionBank, allCambridgeLessons, fixedIssueIds]);
+
+  const activeMockQ = mockQuestions[currentQIdx];
+  const mins = Math.floor(mockSecondsLeft / 60);
+  const secs = mockSecondsLeft % 60;
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 flex flex-wrap items-end justify-between gap-4">
+      {/* Header & Tabs */}
+      <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4">
         <div>
           <p className="text-xs font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-400">
-            Kiểm tra – Đánh giá đồng bộ {getGradeLabel(grade)} · Xuất Word · PDF · Excel
+            Trung tâm Luyện thi & Kiểm định học liệu Cambridge (Pre A1 Starters → C1 Advanced)
           </p>
           <h1 className="mt-1 text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white">
-            Ngân hàng câu hỏi, Tạo & Trộn đề, Ma trận & Luyện thi
+            Luyện thi Cambridge, Trộn đề thông minh & Kiểm tra chất lượng dữ liệu
           </h1>
-          <p className="mt-1 text-[15px] text-slate-600 dark:text-slate-300">
-            Hệ thống đề luyện tập và ma trận tham khảo chuẩn GDPT 2018 (không thay thế đề thi chính thức hay chứng chỉ Cambridge).
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+            Lưu ý minh bạch: Mọi đề thi thử và kết quả trong mục này là học liệu luyện tập theo định dạng Cambridge English, không phải kỳ thi chính thức và không quy đổi thành điểm Cambridge English Scale chính thức.
           </p>
         </div>
 
         <div className="flex flex-wrap gap-2">
           {(
             [
-              ['bank', 'Ngân hàng câu hỏi', <Layers key="1" className="w-4 h-4" />],
-              ['generator', 'Tạo đề & Trộn đề', <Shuffle key="2" className="w-4 h-4" />],
-              ['matrix', 'Ma trận & Bản đặc tả', <Table2 key="3" className="w-4 h-4" />],
-              ['exam-prep', 'Ôn thi vào 10 & THPT', <GraduationCap key="4" className="w-4 h-4" />],
-              ['cambridge', 'Thi thử Cambridge', <Award key="5" className="w-4 h-4" />],
+              ['mock-test', 'Thi thử Cambridge (7 Cấp độ)', GraduationCap],
+              ['bank', `Ngân hàng câu hỏi (${questionBank.length})`, ClipboardCheck],
+              ['generator', 'Tạo đề & Trộn đề bảo vệ ngữ cảnh', Shuffle],
+              ['validator', 'Kiểm tra chất lượng học liệu', ShieldCheck],
             ] as const
-          ).map(([id, label, icon]) => (
+          ).map(([id, label, Icon]) => (
             <button
               key={id}
               type="button"
               onClick={() => setActiveTab(id)}
-              className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl font-semibold text-sm whitespace-nowrap transition-colors ${
+              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold border transition-colors ${
                 activeTab === id
-                  ? 'bg-indigo-700 text-white shadow-sm'
-                  : 'border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 hover:bg-slate-100'
+                  ? 'bg-indigo-700 border-indigo-700 text-white'
+                  : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:border-indigo-400'
               }`}
             >
-              {icon}
+              <Icon className="w-4 h-4" />
               {label}
             </button>
           ))}
         </div>
       </section>
 
-      {exportNotice && (
-        <div className="rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-3 text-sm font-semibold text-emerald-900 dark:text-emerald-200 flex items-center gap-2">
-          <CheckCircle2 className="w-5 h-5 shrink-0" />
-          <span>{exportNotice}</span>
-        </div>
+      {/* TAB 1: CAMBRIDGE MOCK TEST (7 LEVELS) */}
+      {activeTab === 'mock-test' && (
+        <section className="space-y-5">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setMockSubMode('written')}
+              className={`px-4 py-2.5 rounded-xl text-sm font-bold border ${
+                mockSubMode === 'written'
+                  ? 'bg-teal-700 border-teal-700 text-white'
+                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200'
+              }`}
+            >
+              Thi thử Tổng hợp 7 Cấp độ (Listening · Reading · Use of English · Writing)
+            </button>
+            <button
+              type="button"
+              onClick={() => setMockSubMode('yle-speaking')}
+              className={`px-4 py-2.5 rounded-xl text-sm font-bold border ${
+                mockSubMode === 'yle-speaking'
+                  ? 'bg-teal-700 border-teal-700 text-white'
+                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200'
+              }`}
+            >
+              Mô phỏng Phòng thi Nói YLE (Starters · Movers · Flyers)
+            </button>
+          </div>
+
+          {mockSubMode === 'yle-speaking' ? (
+            <MockTestCenter
+              allLessons={allCambridgeLessons}
+              initialLevel={isYLELevel(level) ? level : 'starters'}
+            />
+          ) : (
+            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-5">
+              {!mockStarted ? (
+                <div className="space-y-5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-bold uppercase text-slate-500 mb-1.5">
+                        Chọn cấp độ Cambridge thi thử
+                      </label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {CAMBRIDGE_LEVELS_ORDER.map((lv) => (
+                          <button
+                            key={lv}
+                            type="button"
+                            onClick={() => setMockLevel(lv)}
+                            className={`px-3 py-2 rounded-xl text-xs font-bold border ${
+                              mockLevel === lv
+                                ? 'bg-indigo-700 border-indigo-700 text-white'
+                                : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                            }`}
+                          >
+                            {LEVEL_META[lv].shortName} ({LEVEL_META[lv].cefr})
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold uppercase text-slate-500 mb-1.5">
+                        Chọn phạm vi kỹ năng
+                      </label>
+                      <select
+                        value={mockSkill}
+                        onChange={(e) => setMockSkill(e.target.value as typeof mockSkill)}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-semibold text-slate-900 dark:text-white"
+                      >
+                        <option value="all">Full Practice Mock ({mockQuestions.length} câu tổng hợp)</option>
+                        <option value="listening">Riêng Listening</option>
+                        <option value="reading">Riêng Reading</option>
+                        {(mockLevel === 'fce' || mockLevel === 'cae') && (
+                          <option value="use-of-english">Riêng Use of English (FCE/CAE)</option>
+                        )}
+                        <option value="vocabulary">Riêng Vocabulary</option>
+                        <option value="writing">Riêng Writing / Transformation</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/70 space-y-1 text-sm text-slate-700 dark:text-slate-300">
+                    <p className="font-bold text-slate-900 dark:text-white">
+                      {LEVEL_META[mockLevel].name} — {LEVEL_META[mockLevel].cefr}
+                    </p>
+                    <p>{LEVEL_META[mockLevel].scoringNoteVi}</p>
+                    <p>Số câu hỏi trong đề: <strong>{mockQuestions.length} câu</strong> · Có đồng hồ đếm ngược, bảng điều hướng câu hỏi, đánh dấu xem lại và giải thích đáp án chi tiết sau khi nộp bài.</p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={startMockTest}
+                    disabled={mockQuestions.length === 0}
+                    className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-sm disabled:opacity-50"
+                  >
+                    <Play className="w-4 h-4" />
+                    Bắt đầu làm bài thi thử {LEVEL_META[mockLevel].shortName}
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-5">
+                  {/* Top Exam Status Bar */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
+                    <div>
+                      <p className="text-xs font-bold uppercase text-teal-700 dark:text-teal-400">
+                        {LEVEL_META[mockLevel].name} · Câu {currentQIdx + 1} / {mockQuestions.length}
+                      </p>
+                      <p className="text-sm text-slate-600 dark:text-slate-300">
+                        Đã trả lời: {Object.keys(userAnswers).filter((k) => userAnswers[k]?.trim()).length}/{mockQuestions.length} câu
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 font-mono font-bold text-sm">
+                        <Clock className="w-4 h-4" />
+                        {String(mins).padStart(2, '0')}:{String(secs).padStart(2, '0')}
+                      </span>
+                      {!mockSubmitted ? (
+                        <button
+                          type="button"
+                          onClick={handleSubmitMock}
+                          className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm"
+                        >
+                          Nộp bài & Xem kết quả
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={startMockTest}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-700 text-white font-bold text-sm"
+                        >
+                          <RotateCcw className="w-4 h-4" /> Làm lại đề mới
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Submitted Honest Score Summary */}
+                  {mockSubmitted && (
+                    <div className="p-5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <h3 className="text-xl font-extrabold text-emerald-900 dark:text-emerald-200 flex items-center gap-2">
+                          <Award className="w-6 h-6 text-amber-500" />
+                          Kết quả luyện tập nội bộ: {mockScoreResult.correct}/{mockScoreResult.total} câu đúng ({mockScoreResult.pct}%)
+                        </h3>
+                        {isYLELevel(mockLevel) && (
+                          <span className="px-3.5 py-1.5 rounded-xl bg-amber-400 text-slate-950 font-extrabold text-sm">
+                            {mockScoreResult.shields} / 5 Khiên luyện tập YLE
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-emerald-900/80 dark:text-emerald-300">
+                        {isYLELevel(mockLevel)
+                          ? 'Hệ thống hiển thị mức khiên luyện tập nội bộ (1–5 khiên) theo tinh thần đánh giá khích lệ của Pre A1 Starters / A1 Movers / A2 Flyers, không phải chứng chỉ chính thức.'
+                          : 'Đây là tỷ lệ hoàn thành luyện tập nội bộ trên ENGLISH SMART, không quy đổi thành điểm Cambridge English Scale chính thức.'}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Question Navigator Strip */}
+                  <div className="flex flex-wrap gap-1.5">
+                    {mockQuestions.map((q, idx) => {
+                      const answered = Boolean(userAnswers[q.id]?.trim());
+                      const flagged = flaggedIds.includes(q.id);
+                      const isCur = idx === currentQIdx;
+                      return (
+                        <button
+                          key={q.id}
+                          type="button"
+                          onClick={() => setCurrentQIdx(idx)}
+                          className={`w-9 h-9 rounded-lg text-xs font-bold border transition-colors ${
+                            isCur
+                              ? 'bg-indigo-700 border-indigo-700 text-white'
+                              : flagged
+                                ? 'bg-amber-100 border-amber-400 text-amber-900'
+                                : answered
+                                  ? 'bg-emerald-50 border-emerald-300 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                                  : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
+                          }`}
+                        >
+                          {idx + 1}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Active Question Panel */}
+                  {activeMockQ && (
+                    <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold uppercase text-indigo-700 dark:text-indigo-400">
+                          {activeMockQ.examPart} · {activeMockQ.topic}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFlaggedIds((prev) =>
+                              prev.includes(activeMockQ.id)
+                                ? prev.filter((x) => x !== activeMockQ.id)
+                                : [...prev, activeMockQ.id],
+                            )
+                          }
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold border ${
+                            flaggedIds.includes(activeMockQ.id)
+                              ? 'bg-amber-100 border-amber-400 text-amber-900'
+                              : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          <Flag className="w-3.5 h-3.5" />
+                          {flaggedIds.includes(activeMockQ.id) ? 'Đã đánh dấu xem lại' : 'Đánh dấu xem lại'}
+                        </button>
+                      </div>
+
+                      {activeMockQ.sharedContextText && (
+                        <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold uppercase text-teal-700 dark:text-teal-400">
+                              {activeMockQ.skill === 'listening' ? 'Audio Listening Prompt' : 'Reading Passage'}
+                            </span>
+                            {activeMockQ.skill === 'listening' && (
+                              <button
+                                type="button"
+                                onClick={() => speakText(activeMockQ.sharedContextText!, { lang: 'en-GB', rate: 0.95 })}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-700 text-white text-xs font-bold"
+                              >
+                                <Volume2 className="w-3.5 h-3.5" /> Nghe bài nghe (Web Speech)
+                              </button>
+                            )}
+                          </div>
+                          {activeMockQ.skill !== 'listening' || mockSubmitted ? (
+                            <p className="text-sm leading-relaxed text-slate-800 dark:text-slate-200 whitespace-pre-line">
+                              {activeMockQ.sharedContextText}
+                            </p>
+                          ) : (
+                            <p className="text-xs italic text-slate-500">
+                              Bấm “Nghe bài nghe” để luyện nghe chân thực (lời thoại đầy đủ sẽ mở sau khi nộp bài).
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      <p className="text-lg font-bold text-slate-900 dark:text-white">
+                        Câu {currentQIdx + 1}: {activeMockQ.stem}
+                      </p>
+
+                      {activeMockQ.options ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {activeMockQ.options.map((opt, oi) => {
+                            const selected = userAnswers[activeMockQ.id] === opt;
+                            const isCorrectOpt = mockSubmitted && opt === activeMockQ.answer;
+                            return (
+                              <button
+                                key={opt}
+                                type="button"
+                                disabled={mockSubmitted}
+                                onClick={() =>
+                                  setUserAnswers((prev) => ({ ...prev, [activeMockQ.id]: opt }))
+                                }
+                                className={`p-3.5 rounded-xl border text-left text-sm font-semibold transition-colors ${
+                                  isCorrectOpt
+                                    ? 'bg-emerald-100 border-emerald-500 text-emerald-950'
+                                    : selected
+                                      ? 'bg-indigo-50 border-indigo-600 text-indigo-950 dark:bg-indigo-950/60 dark:text-white'
+                                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200'
+                                }`}
+                              >
+                                <span className="font-bold mr-2">{String.fromCharCode(65 + oi)}.</span>
+                                {opt}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <input
+                          type="text"
+                          disabled={mockSubmitted}
+                          value={userAnswers[activeMockQ.id] || ''}
+                          onChange={(e) =>
+                            setUserAnswers((prev) => ({ ...prev, [activeMockQ.id]: e.target.value }))
+                          }
+                          placeholder="Nhập câu trả lời tiếng Anh của bạn..."
+                          className="w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
+                        />
+                      )}
+
+                      {mockSubmitted && (
+                        <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 text-sm space-y-1">
+                          <p className="font-bold text-emerald-700 dark:text-emerald-400">
+                            Đáp án chuẩn: {activeMockQ.answer}
+                          </p>
+                          <p className="text-slate-700 dark:text-slate-300">{activeMockQ.explanationVi}</p>
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between pt-2">
+                        <button
+                          type="button"
+                          disabled={currentQIdx === 0}
+                          onClick={() => setCurrentQIdx((i) => Math.max(0, i - 1))}
+                          className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-semibold disabled:opacity-40"
+                        >
+                          ← Câu trước
+                        </button>
+                        <button
+                          type="button"
+                          disabled={currentQIdx >= mockQuestions.length - 1}
+                          onClick={() => setCurrentQIdx((i) => Math.min(mockQuestions.length - 1, i + 1))}
+                          className="px-4 py-2 rounded-xl bg-indigo-700 text-white text-sm font-semibold disabled:opacity-40"
+                        >
+                          Câu tiếp theo →
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
       )}
 
-      {/* TAB 1: QUESTION BANK */}
+      {/* TAB 2: CAMBRIDGE QUESTION BANK */}
       {activeTab === 'bank' && (
-        <section className="space-y-4">
-          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={skillFilter}
-                onChange={(e) => setSkillFilter(e.target.value as SkillType | 'all')}
-                className="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-semibold"
-              >
-                <option value="all">Tất cả kỹ năng</option>
-                <option value="vocabulary">Từ vựng</option>
-                <option value="pronunciation">Phát âm</option>
-                <option value="grammar">Ngữ pháp</option>
-                <option value="listening">Listening</option>
-                <option value="reading">Reading</option>
-                <option value="writing">Writing / Viết lại câu</option>
-              </select>
+        <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <select
+              value={bankLevel}
+              onChange={(e) => setBankLevel(e.target.value as 'all' | CambridgeLevel)}
+              className="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-semibold"
+            >
+              <option value="all">Tất cả 7 cấp độ Cambridge</option>
+              {CAMBRIDGE_LEVELS_ORDER.map((lv) => (
+                <option key={lv} value={lv}>
+                  {LEVEL_META[lv].name} ({LEVEL_META[lv].cefr})
+                </option>
+              ))}
+            </select>
 
-              <select
-                value={cogFilter}
-                onChange={(e) => setCogFilter(e.target.value as CognitiveLevel | 'all')}
-                className="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-semibold"
-              >
-                <option value="all">Tất cả mức độ nhận thức</option>
-                <option value="nhan-biet">Nhận biết</option>
-                <option value="thong-hieu">Thông hiểu</option>
-                <option value="van-dung">Vận dụng</option>
-                <option value="van-dung-cao">Vận dụng cao</option>
-              </select>
+            <select
+              value={bankSkill}
+              onChange={(e) => setBankSkill(e.target.value as 'all' | QuestionBankItem['skill'])}
+              className="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-semibold"
+            >
+              <option value="all">Mọi kỹ năng</option>
+              <option value="vocabulary">Vocabulary</option>
+              <option value="listening">Listening</option>
+              <option value="reading">Reading</option>
+              <option value="use-of-english">Use of English (FCE/CAE)</option>
+              <option value="writing">Writing / Transformation</option>
+            </select>
 
-              <button
-                type="button"
-                onClick={() => setScopeAllGrades((v) => !v)}
-                className={`px-3.5 py-2 rounded-xl border text-sm font-semibold ${
-                  scopeAllGrades
-                    ? 'bg-teal-700 border-teal-700 text-white'
-                    : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800'
-                }`}
-              >
-                {scopeAllGrades ? 'Đang hiện toàn bộ Lớp 1–12' : `Đang lọc theo ${getGradeLabel(grade)}`}
-              </button>
-            </div>
-            <span className="text-sm font-bold text-indigo-700 dark:text-indigo-400 tabular-nums">
-              {filteredQuestions.length} câu hỏi
+            <select
+              value={bankDiff}
+              onChange={(e) => setBankDiff(e.target.value as 'all' | QuestionBankItem['difficulty'])}
+              className="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-semibold"
+            >
+              <option value="all">Mọi độ khó</option>
+              <option value="foundation">Foundation</option>
+              <option value="standard">Standard</option>
+              <option value="advanced">Advanced</option>
+            </select>
+
+            <span className="text-sm font-bold text-teal-700 dark:text-teal-400">
+              Hiển thị {Math.min(40, filteredBank.length)} / {filteredBank.length} câu hỏi
             </span>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {filteredQuestions.map((q) => (
-              <div key={q.id} className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-2.5">
-                <p className="text-xs font-bold text-indigo-700 dark:text-indigo-400">
-                  {getGradeLabel(q.grade)} · {q.unitCode} · {q.skill.toUpperCase()} · {COGNITIVE_LABELS[q.cognitiveLevel]} · {q.points}đ
-                </p>
-                <p className="text-[16px] font-bold text-slate-900 dark:text-white">{q.stem}</p>
+          <div className="space-y-3">
+            {filteredBank.slice(0, 40).map((q, i) => (
+              <div
+                key={q.id}
+                className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-1.5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+                  <span className="text-indigo-700 dark:text-indigo-400">
+                    #{i + 1} · {LEVEL_META[q.cambridgeLevel].shortName} ({q.cefrLevel}) · {q.examPart}
+                  </span>
+                  {q.sharedContextId && (
+                    <span className="text-teal-700 dark:text-teal-400">Nhóm ngữ cảnh: {q.sharedContextId}</span>
+                  )}
+                </div>
+                <p className="font-bold text-slate-900 dark:text-white">{q.stem}</p>
                 {q.options && (
-                  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-sm text-slate-700 dark:text-slate-300">
-                    {q.options.map((opt, oi) => (
-                      <li key={opt} className={opt === q.answer ? 'font-bold text-emerald-700 dark:text-emerald-400' : ''}>
-                        {String.fromCharCode(65 + oi)}. {opt}
-                      </li>
-                    ))}
-                  </ul>
+                  <p className="text-sm text-slate-600 dark:text-slate-300">
+                    {q.options.map((o, oi) => `${String.fromCharCode(65 + oi)}. ${o}`).join('   |   ')}
+                  </p>
                 )}
-                <p className="text-sm text-emerald-700 dark:text-emerald-400 pt-1 border-t border-slate-100 dark:border-slate-800">
-                  <strong>Đáp án:</strong> {q.answer} · <span className="text-slate-600 dark:text-slate-400">{q.explanationVi}</span>
+                <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+                  Đáp án: {q.answer} — <span className="font-normal text-slate-600 dark:text-slate-300">{q.explanationVi}</span>
                 </p>
               </div>
             ))}
@@ -545,302 +958,201 @@ export const AssessmentCenter: React.FC<AssessmentCenterProps> = ({ allCambridge
         </section>
       )}
 
-      {/* TAB 2: EXAM GENERATOR & SHUFFLER */}
+      {/* TAB 3: SMART EXAM GENERATOR & CONTEXT-SAFE SHUFFLER */}
       {activeTab === 'generator' && (
-        <section className="space-y-5">
-          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-              <div className="md:col-span-6">
-                <label className="block text-sm font-bold text-slate-700 dark:text-slate-300">Tiêu đề đề kiểm tra</label>
-                <input
-                  type="text"
-                  value={examTitle}
-                  onChange={(e) => setExamTitle(e.target.value)}
-                  className="mt-1 w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                />
-              </div>
-              <div className="md:col-span-3">
-                <label className="block text-sm font-bold text-slate-700 dark:text-slate-300">Thời lượng (phút)</label>
-                <input
-                  type="number"
-                  min={15}
-                  max={120}
-                  value={examMinutes}
-                  onChange={(e) => setExamMinutes(Number(e.target.value) || 45)}
-                  className="mt-1 w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                />
-              </div>
-              <div className="md:col-span-3">
-                <label className="block text-sm font-bold text-slate-700 dark:text-slate-300">Số mã đề trộn</label>
-                <select
-                  value={variantCount}
-                  onChange={(e) => {
-                    setVariantCount(Number(e.target.value));
-                    setActiveVariantIdx(0);
-                  }}
-                  className="mt-1 w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
-                >
-                  <option value={2}>2 mã đề (101–102)</option>
-                  <option value={4}>4 mã đề (101–104)</option>
-                  <option value={6}>6 mã đề (101–106)</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
-              <div className="flex flex-wrap items-center gap-2">
-                {shuffledVariants.map((v, i) => (
-                  <button
-                    key={v.code}
-                    type="button"
-                    onClick={() => setActiveVariantIdx(i)}
-                    className={`px-4 py-2 rounded-xl font-bold text-sm ${
-                      activeVariantIdx === i
-                        ? 'bg-indigo-700 text-white'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200'
-                    }`}
-                  >
-                    Mã đề {v.code}
-                  </button>
+        <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-5">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-bold uppercase text-slate-500 mb-1">Cấp độ Cambridge</label>
+              <select
+                value={genLevel}
+                onChange={(e) => setGenLevel(e.target.value as CambridgeLevel)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-semibold"
+              >
+                {CAMBRIDGE_LEVELS_ORDER.map((lv) => (
+                  <option key={lv} value={lv}>
+                    {LEVEL_META[lv].name} ({LEVEL_META[lv].cefr})
+                  </option>
                 ))}
-                <button
-                  type="button"
-                  onClick={() => setShowAnswerKey((v) => !v)}
-                  className="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-semibold"
-                >
-                  {showAnswerKey ? 'Ẩn đáp án' : 'Hiện đáp án'}
-                </button>
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => void handleExportWord()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-semibold text-sm whitespace-nowrap"
-                >
-                  <FileText className="w-4 h-4" /> Xuất Word (.docx)
-                </button>
-                <button
-                  type="button"
-                  onClick={handleExportPdf}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-sm whitespace-nowrap"
-                >
-                  <FileDown className="w-4 h-4" /> Xuất PDF
-                </button>
-                <button
-                  type="button"
-                  onClick={handleExportExcel}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm whitespace-nowrap"
-                >
-                  <FileSpreadsheet className="w-4 h-4" /> Xuất Excel (.xlsx)
-                </button>
-              </div>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold uppercase text-slate-500 mb-1">Số lượng câu hỏi</label>
+              <input
+                type="number"
+                min={5}
+                max={30}
+                value={genCount}
+                onChange={(e) => setGenCount(Math.max(5, Math.min(30, Number(e.target.value) || 12)))}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-semibold"
+              />
+            </div>
+            <div className="flex items-end gap-2">
+              <button
+                type="button"
+                onClick={() => handleGenerateExam(false)}
+                className="flex-1 px-4 py-2.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-sm"
+              >
+                Tạo đề chuẩn
+              </button>
+              <button
+                type="button"
+                onClick={() => handleGenerateExam(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-bold text-sm"
+              >
+                <Shuffle className="w-4 h-4" /> Trộn đề an toàn
+              </button>
             </div>
           </div>
 
-          {/* Preview of Active Shuffled Exam Paper */}
-          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-5">
-            <div className="border-b border-slate-200 dark:border-slate-800 pb-4 flex flex-wrap justify-between gap-2">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Cơ chế trộn đề thông minh luôn bảo toàn nhóm câu hỏi có chung bài đọc, bài nghe hoặc chuỗi tranh (<code>sharedContextId</code>), tuyệt đối không làm tách rời ngữ cảnh chung.
+          </p>
+
+          {generatedExam.length > 0 && (
+            <div className="space-y-4 pt-3 border-t border-slate-200 dark:border-slate-800">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">{genTitle}</h3>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 mr-2">
+                    <input
+                      type="checkbox"
+                      checked={showGenAnswers}
+                      onChange={(e) => setShowGenAnswers(e.target.checked)}
+                    />
+                    Kèm đáp án giáo viên
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => void exportExamDocx(genTitle, generatedExam, showGenAnswers)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-700 text-white text-xs font-bold"
+                  >
+                    <FileText className="w-4 h-4" /> Xuất Word (.docx)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportPdf}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold"
+                  >
+                    <FileDown className="w-4 h-4" /> Xuất PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportExcel}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold"
+                  >
+                    <FileSpreadsheet className="w-4 h-4" /> Xuất Excel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportJson}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold"
+                  >
+                    JSON
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                {generatedExam.map((q, idx) => (
+                  <div key={`${q.id}-${idx}`} className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/70 space-y-1">
+                    <p className="text-xs font-bold text-teal-700 dark:text-teal-400">
+                      Câu {idx + 1} · {q.examPart} ({q.points} điểm)
+                    </p>
+                    <p className="font-bold text-slate-900 dark:text-white">{q.stem}</p>
+                    {q.options && (
+                      <p className="text-sm text-slate-700 dark:text-slate-300">
+                        {q.options.map((o, oi) => `${String.fromCharCode(65 + oi)}. ${o}`).join('   |   ')}
+                      </p>
+                    )}
+                    {showGenAnswers && (
+                      <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                        Đáp án: {q.answer} — {q.explanationVi}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* TAB 4: AUTOMATED DATA QUALITY VALIDATOR */}
+      {activeTab === 'validator' && (
+        <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-5">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800">
+              <p className="text-xs font-bold text-slate-500">Đơn vị chủ đề (30×7)</p>
+              <p className="text-2xl font-extrabold text-slate-900 dark:text-white mt-1">{qualityReport.totalUnits}</p>
+            </div>
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800">
+              <p className="text-xs font-bold text-slate-500">Bộ Speaking Cambridge</p>
+              <p className="text-2xl font-extrabold text-slate-900 dark:text-white mt-1">{qualityReport.totalSpeakingSets}</p>
+            </div>
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800">
+              <p className="text-xs font-bold text-slate-500">Ngân hàng câu hỏi</p>
+              <p className="text-2xl font-extrabold text-slate-900 dark:text-white mt-1">{qualityReport.totalQuestions}</p>
+            </div>
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800">
+              <p className="text-xs font-bold text-slate-500">Bối cảnh 2D/3D</p>
+              <p className="text-2xl font-extrabold text-slate-900 dark:text-white mt-1">{qualityReport.totalWorlds}/30</p>
+            </div>
+          </div>
+
+          {qualityReport.issues.length === 0 ? (
+            <div className="p-5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-center gap-3">
+              <CheckCircle2 className="w-7 h-7 text-emerald-600 shrink-0" />
               <div>
-                <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">{examTitle}</h2>
-                <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Mã đề {currentVariant.code} · Thời gian: {examMinutes} phút · {currentVariant.questions.length} câu hỏi
+                <h3 className="font-extrabold text-emerald-900 dark:text-emerald-200">
+                  Toàn bộ học liệu Cambridge đã vượt qua kiểm định tự động!
+                </h3>
+                <p className="text-sm text-emerald-800 dark:text-emerald-300">
+                  Không phát hiện thiếu đáp án, trùng ID, thiếu hình ảnh minh họa, thiếu Use of English (FCE/CAE) hay sai cấu trúc cấp độ.
                 </p>
               </div>
-              <span className="font-mono text-lg font-extrabold text-indigo-700 dark:text-indigo-400">
-                MÃ ĐỀ {currentVariant.code}
-              </span>
             </div>
-
-            <div className="space-y-4">
-              {currentVariant.questions.map((q, idx) => (
-                <div key={`${currentVariant.code}-${q.id}`} className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 space-y-2">
-                  <p className="text-[16px] font-bold text-slate-900 dark:text-white">
-                    Câu {idx + 1} ({COGNITIVE_LABELS[q.cognitiveLevel]}): {q.stem}
-                  </p>
-                  {q.options && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm text-slate-700 dark:text-slate-200 pl-2">
-                      {q.options.map((opt, oi) => (
-                        <p key={opt}>
-                          <strong>{String.fromCharCode(65 + oi)}.</strong> {opt}
-                        </p>
-                      ))}
-                    </div>
-                  )}
-                  {showAnswerKey && (
-                    <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-400 pt-1">
-                      Đáp án: {q.answer} — {q.explanationVi}
+          ) : (
+            <div className="space-y-2.5">
+              <h3 className="text-base font-bold text-amber-800 dark:text-amber-300 flex items-center gap-2">
+                <AlertTriangle className="w-5 h-5" />
+                Phát hiện {qualityReport.issues.length} mục cần kiểm tra / sửa nhanh
+              </h3>
+              {qualityReport.issues.map((issue) => (
+                <div
+                  key={issue.id}
+                  className="p-4 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div>
+                    <p className="text-xs font-bold uppercase text-amber-800 dark:text-amber-300">
+                      {issue.source} · {issue.severity === 'error' ? 'Lỗi' : 'Cảnh báo'}
                     </p>
-                  )}
+                    <p className="text-sm font-semibold text-slate-900 dark:text-white">{issue.message}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {issue.lessonRef && onOpenLessonEditor && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenLessonEditor(issue.lessonRef!)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-700 text-white text-xs font-bold"
+                      >
+                        <Wrench className="w-3.5 h-3.5" /> Mở trình soạn bài sửa ngay
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setFixedIssueIds((prev) => [...prev, issue.id])}
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold"
+                    >
+                      Đánh dấu đã xử lý
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
-          </div>
+          )}
         </section>
       )}
-
-      {/* TAB 3: EXAM MATRIX & SPECIFICATION TABLE */}
-      {activeTab === 'matrix' && (
-        <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">
-                Ma trận đề & Bản đặc tả kiểm tra ({getGradeLabel(grade)})
-              </h2>
-              <p className="text-sm text-slate-600 dark:text-slate-400">
-                Phân bổ tự động theo 4 mức độ nhận thức Chương trình GDPT 2018.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleExportExcel}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm"
-            >
-              <FileSpreadsheet className="w-4 h-4" /> Xuất Ma trận Excel (.xlsx)
-            </button>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="border-b-2 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200">
-                  <th className="py-3 px-4 font-bold">Kỹ năng / Kiến thức</th>
-                  <th className="py-3 px-4 font-bold text-center">Nhận biết</th>
-                  <th className="py-3 px-4 font-bold text-center">Thông hiểu</th>
-                  <th className="py-3 px-4 font-bold text-center">Vận dụng</th>
-                  <th className="py-3 px-4 font-bold text-center">Vận dụng cao</th>
-                  <th className="py-3 px-4 font-bold text-center">Tổng câu</th>
-                  <th className="py-3 px-4 font-bold text-center">Tổng điểm</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {matrixRows.map((row) => (
-                  <tr key={row.skill} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                    <td className="py-3 px-4 font-bold uppercase text-slate-900 dark:text-white">{row.skill}</td>
-                    <td className="py-3 px-4 text-center tabular-nums">{row.nb}</td>
-                    <td className="py-3 px-4 text-center tabular-nums">{row.th}</td>
-                    <td className="py-3 px-4 text-center tabular-nums">{row.vd}</td>
-                    <td className="py-3 px-4 text-center tabular-nums">{row.vdc}</td>
-                    <td className="py-3 px-4 text-center font-bold tabular-nums">{row.total}</td>
-                    <td className="py-3 px-4 text-center font-bold text-indigo-700 dark:text-indigo-400 tabular-nums">
-                      {row.points.toFixed(1)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Specification Table */}
-          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
-            <h3 className="text-lg font-bold text-slate-900 dark:text-white">Bản đặc tả yêu cầu cần đạt</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60">
-                <p className="font-bold text-slate-900 dark:text-white">Nhận biết & Thông hiểu (50–60%)</p>
-                <p className="mt-1 text-slate-600 dark:text-slate-300">
-                  Nhận diện đúng trọng âm, phát âm nguyên âm/phụ âm, nghĩa từ vựng chủ đề và thông tin tường minh trong bài nghe – đọc.
-                </p>
-              </div>
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60">
-                <p className="font-bold text-slate-900 dark:text-white">Vận dụng & Vận dụng cao (40–50%)</p>
-                <p className="mt-1 text-slate-600 dark:text-slate-300">
-                  Suy luận ý chính đoạn đọc, biến đổi cấu trúc câu (Bị động, Điều kiện, Mệnh đề quan hệ, Sai khiến) và viết đoạn văn mạch lạc.
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* TAB 4: GRADE 9 ENTRANCE & GRADE 12 NATIONAL HIGH SCHOOL EXAM PREP */}
-      {activeTab === 'exam-prep' && (
-        <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-teal-700 dark:text-teal-400 flex items-center gap-1">
-                <Sparkles className="w-4 h-4" /> Khu ôn thi chuyên sâu GDPT 2018
-              </p>
-              <h2 className="mt-1 text-2xl font-extrabold text-slate-900 dark:text-white">
-                {grade === 'grade-9'
-                  ? 'Luyện đề Tuyển sinh vào lớp 10 (Khối 9)'
-                  : 'Luyện đề Ôn thi Tốt nghiệp THPT (Khối 12)'}
-              </h2>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setPrepAnswers({});
-                setPrepSubmitted(false);
-              }}
-              className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-semibold"
-            >
-              Làm lại đề luyện tập
-            </button>
-          </div>
-
-          <div className="space-y-4">
-            {examPrepQuestions.map((q, idx) => {
-              const picked = prepAnswers[q.id];
-              const isMcq = Boolean(q.options && q.options.length > 0);
-              const isCorrect =
-                picked &&
-                picked.trim().toLowerCase().replace(/[.,!?]/g, '') ===
-                  q.answer.trim().toLowerCase().replace(/[.,!?]/g, '');
-
-              return (
-                <div key={q.id} className="p-5 rounded-xl bg-slate-50 dark:bg-slate-800/70 space-y-3">
-                  <p className="text-[16px] font-bold text-slate-900 dark:text-white">
-                    Câu {idx + 1}. {q.stem}
-                  </p>
-                  {isMcq ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {q.options!.map((opt) => (
-                        <button
-                          key={opt}
-                          type="button"
-                          onClick={() => setPrepAnswers((p) => ({ ...p, [q.id]: opt }))}
-                          className={`p-3.5 rounded-xl border text-left text-sm font-semibold ${
-                            picked === opt
-                              ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-950 dark:text-white'
-                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'
-                          }`}
-                        >
-                          {opt}
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <input
-                      type="text"
-                      value={picked || ''}
-                      onChange={(e) => setPrepAnswers((p) => ({ ...p, [q.id]: e.target.value }))}
-                      placeholder="Nhập câu viết lại của em..."
-                      className="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
-                    />
-                  )}
-                  {prepSubmitted && (
-                    <p className={`text-sm font-semibold ${isCorrect ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
-                      {isCorrect ? 'Chính xác! ' : `Đáp án chuẩn: ${q.answer}. `}
-                      {q.explanationVi}
-                    </p>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setPrepSubmitted(true)}
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
-          >
-            <ClipboardCheck className="w-5 h-5" /> Nộp bài & Xem giải thích chi tiết
-          </button>
-        </section>
-      )}
-
-      {/* TAB 5: PRESERVED CAMBRIDGE MOCK TEST CENTER */}
-      {activeTab === 'cambridge' && <MockTestCenter allLessons={allCambridgeLessons} />}
     </div>
   );
 };

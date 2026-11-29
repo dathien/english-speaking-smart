@@ -4,27 +4,42 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  BookOpen,
   Box,
   Captions,
   CheckCircle2,
+  DoorOpen,
   Eye,
   EyeOff,
   Layers,
+  Lightbulb,
   Maximize2,
   Mic,
   Move,
   RotateCcw,
   RotateCw,
   SkipForward,
+  SlidersHorizontal,
+  Users,
   Volume2,
+  VolumeX,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import { VIRTUAL_WORLD_ENVS } from '../data/virtualWorldData';
-import { useGrade } from '../context/GradeContext';
+import { LEVEL_META } from '../data/assets';
+import { useCambridge } from '../context/CambridgeContext';
 import { speakText } from '../engines/SpeakingEngine';
-import { VirtualWorld3DEngine, type VirtualWorld3DHandle } from '../engines/VirtualWorld3DEngine';
+import {
+  VirtualWorld3DEngine,
+  type VirtualWorld3DHandle,
+  type VirtualWorldClickEvent,
+} from '../engines/VirtualWorld3DEngine';
 import { SpeakingRecorder } from './SpeakingRecorder';
+import type { VirtualWorldCharacterSpec, VirtualWorldObjectSpec } from '../types';
+
+type PracticeMode = 'explore' | 'guided' | 'roleplay' | 'challenge' | 'teacher';
+type SubtitleMode = 'en-only' | 'en-vi' | 'vi-support' | 'hidden';
 
 interface VirtualWorldStudioProps {
   initialEnvId?: string | null;
@@ -32,33 +47,39 @@ interface VirtualWorldStudioProps {
   ttsRate: number;
 }
 
+const PRACTICE_MODES: Array<{ id: PracticeMode; label: string; desc: string }> = [
+  { id: 'explore', label: 'Explore (Khám phá)', desc: 'Chạm đồ vật & nhân vật để nghe phát âm, xem từ vựng và thử bật đèn, mở cửa.' },
+  { id: 'guided', label: 'Guided Learning', desc: 'Thực hành từng nhiệm vụ theo hướng dẫn song ngữ có câu mẫu.' },
+  { id: 'roleplay', label: 'Role Play (Nhập vai)', desc: 'Đóng vai trò chuyện cùng các nhân vật trong bối cảnh Cambridge.' },
+  { id: 'challenge', label: 'Challenge (Thử thách)', desc: 'Hoàn thành nhiệm vụ vị trí & phản xạ giao tiếp không hiện sẵn gợi ý.' },
+  { id: 'teacher', label: 'Teacher Mode', desc: 'Hiển thị kịch bản dẫn dắt lớp học, câu hỏi mở rộng và nút gọi nhanh học sinh.' },
+];
+
+const SUBTITLE_MODES: Array<{ id: SubtitleMode; label: string }> = [
+  { id: 'en-only', label: 'English Only' },
+  { id: 'en-vi', label: 'English + Vietnamese' },
+  { id: 'vi-support', label: 'Vietnamese Support' },
+  { id: 'hidden', label: 'Hide Subtitles' },
+];
+
 export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
   initialEnvId,
   ttsAccent,
   ttsRate,
 }) => {
-  const { stage, grade, progress, markWorldEnvCompleted } = useGrade();
+  const { level, graphicsQuality, setGraphicsQuality, progress, markWorldEnvCompleted } = useCambridge();
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
   const engine3DRef = useRef<VirtualWorld3DHandle | null>(null);
 
-  const [showAllStages, setShowAllStages] = useState(false);
+  const [showAllEnvs, setShowAllEnvs] = useState(true);
 
   const filteredEnvs = useMemo(() => {
-    if (showAllStages || stage === 'cambridge') return VIRTUAL_WORLD_ENVS;
-    const byGrade = VIRTUAL_WORLD_ENVS.filter((e) => e.grades.includes(grade as never));
-    if (byGrade.length > 0) {
-      // Put exact grade matches first, then rest of same stage
-      const sameStageRest = VIRTUAL_WORLD_ENVS.filter(
-        (e) => e.stage === stage && !e.grades.includes(grade as never),
-      );
-      return [...byGrade, ...sameStageRest];
-    }
-    return VIRTUAL_WORLD_ENVS.filter((e) => e.stage === stage);
-  }, [stage, grade, showAllStages]);
+    if (showAllEnvs) return VIRTUAL_WORLD_ENVS;
+    const byLevel = VIRTUAL_WORLD_ENVS.filter((e) => e.cambridgeLevels.includes(level));
+    return byLevel.length > 0 ? byLevel : VIRTUAL_WORLD_ENVS;
+  }, [level, showAllEnvs]);
 
-  const [selectedEnvId, setSelectedEnvId] = useState<string>(
-    initialEnvId || filteredEnvs[0]?.id || 'vw-21',
-  );
+  const [selectedEnvId, setSelectedEnvId] = useState<string>(initialEnvId || 'vw-1');
 
   const activeEnv = useMemo(() => {
     return (
@@ -68,38 +89,62 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
     );
   }, [selectedEnvId, filteredEnvs]);
 
-  const [mode, setMode] = useState<'3d' | '2d'>('3d');
-  const [taskIndex, setTaskIndex] = useState(0);
+  const [renderMode, setRenderMode] = useState<'3d' | '2d'>('3d');
+  const [practiceMode, setPracticeMode] = useState<PracticeMode>('explore');
+  const [subtitleMode, setSubtitleMode] = useState<SubtitleMode>('en-vi');
   const [showNarration, setShowNarration] = useState(true);
-  const [showSubtitles, setShowSubtitles] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [taskIndex, setTaskIndex] = useState(0);
   const [showRecorder, setShowRecorder] = useState(false);
   const [isAutoRotating, setIsAutoRotating] = useState(false);
   const [isPanMode, setIsPanMode] = useState(false);
-  const [clickedLabel, setClickedLabel] = useState<string | null>(null);
+
+  // Interactive scene object states (shared across 3D & 2D parity!)
+  const [lampOn, setLampOn] = useState(true);
+  const [doorOpen, setDoorOpen] = useState(false);
+  const [bookPicked, setBookPicked] = useState(false);
+  const [inspectedObject, setInspectedObject] = useState<VirtualWorldObjectSpec | null>(null);
+  const [inspectedChar, setInspectedChar] = useState<VirtualWorldCharacterSpec | null>(null);
+  const [lastPropName, setLastPropName] = useState<string | null>(null);
+
   const [selectedChoice, setSelectedChoice] = useState<string | null>(null);
   const [taskFeedback, setTaskFeedback] = useState<{ ok: boolean; message: string } | null>(null);
 
-  // Interactive 2D Simulation coordinates (0..100%)
-  const [pos2D, setPos2D] = useState<{ x: number; y: number }>({ x: 24, y: 74 });
+  // Interactive 2D coordinates (0..100%)
+  const [pos2D, setPos2D] = useState<{ x: number; y: number }>({ x: 38, y: 78 });
 
   const currentTask = activeEnv.tasks[taskIndex % activeEnv.tasks.length];
   const focusMovable: 'ball' | 'avatar' = currentTask.targetItemId === 'avatar' ? 'avatar' : 'ball';
+
+  const maybeSpeak = (text: string) => {
+    if (soundEnabled) {
+      speakText(text, { lang: ttsAccent, rate: ttsRate });
+    }
+  };
 
   const handleSelectEnv = (id: string) => {
     setSelectedEnvId(id);
     setTaskIndex(0);
     setSelectedChoice(null);
     setTaskFeedback(null);
-    setClickedLabel(null);
-    setPos2D({ x: 24, y: 74 });
+    setInspectedObject(null);
+    setInspectedChar(null);
+    setLastPropName(null);
+    setLampOn(true);
+    setDoorOpen(false);
+    setBookPicked(false);
+    setPos2D({ x: 38, y: 78 });
   };
 
   const handleReset = () => {
     engine3DRef.current?.resetScene();
-    setPos2D({ x: 24, y: 74 });
+    setPos2D({ x: 38, y: 78 });
     setSelectedChoice(null);
     setTaskFeedback(null);
     setIsAutoRotating(false);
+    setLampOn(true);
+    setDoorOpen(false);
+    setBookPicked(false);
   };
 
   const handleFullscreen = () => {
@@ -112,8 +157,46 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
     }
   };
 
+  const handleSceneClick = (ev: VirtualWorldClickEvent) => {
+    if (ev.kind === 'character' && ev.characterSpec) {
+      setInspectedChar(ev.characterSpec);
+      setInspectedObject(null);
+      setLastPropName(null);
+      maybeSpeak(ev.characterSpec.dialogueEn);
+      return;
+    }
+    if (ev.kind === 'object' && ev.objectSpec) {
+      setInspectedObject(ev.objectSpec);
+      setInspectedChar(null);
+      setLastPropName(null);
+      if (ev.toggledState?.lampOn !== undefined) setLampOn(ev.toggledState.lampOn);
+      if (ev.toggledState?.doorOpen !== undefined) setDoorOpen(ev.toggledState.doorOpen);
+      if (ev.toggledState?.bookPicked !== undefined) setBookPicked(ev.toggledState.bookPicked);
+      maybeSpeak(`${ev.objectSpec.nameEn}. ${ev.objectSpec.exampleEn}`);
+      return;
+    }
+    setLastPropName(ev.label);
+    maybeSpeak(ev.label);
+  };
+
+  const handleObjectQuickAction = (obj: VirtualWorldObjectSpec) => {
+    setInspectedObject(obj);
+    setInspectedChar(null);
+    if (obj.interactiveType === 'toggle-lamp') {
+      const next = renderMode === '3d' && engine3DRef.current ? engine3DRef.current.toggleLamp() : !lampOn;
+      setLampOn(next);
+    } else if (obj.interactiveType === 'toggle-door') {
+      const next = renderMode === '3d' && engine3DRef.current ? engine3DRef.current.toggleDoor() : !doorOpen;
+      setDoorOpen(next);
+    } else if (obj.interactiveType === 'pick-book') {
+      const next = renderMode === '3d' && engine3DRef.current ? engine3DRef.current.toggleBook() : !bookPicked;
+      setBookPicked(next);
+    }
+    maybeSpeak(`${obj.nameEn}. ${obj.exampleEn}`);
+  };
+
   const handleNudge = (dx: number, dz: number) => {
-    if (mode === '3d') {
+    if (renderMode === '3d') {
       engine3DRef.current?.nudgeMovable(dx, dz);
     } else {
       setPos2D((prev) => ({
@@ -133,8 +216,31 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
       if (choice.isCorrect) {
         markWorldEnvCompleted(activeEnv.id);
         setTaskFeedback({ ok: true, message: `Hoàn thành xuất sắc! ${choice.feedbackVi}` });
+        maybeSpeak(choice.text);
       } else {
         setTaskFeedback({ ok: false, message: `Chưa chính xác: ${choice.feedbackVi}` });
+      }
+      return;
+    }
+
+    if (currentTask.type === 'interact-object') {
+      const interacted =
+        (currentTask.targetItemId === 'obj-lamp' && !lampOn) ||
+        (currentTask.targetItemId === 'obj-door' && doorOpen) ||
+        (currentTask.targetItemId === 'obj-bookshelf' && bookPicked) ||
+        Boolean(inspectedObject || inspectedChar);
+      if (interacted) {
+        markWorldEnvCompleted(activeEnv.id);
+        setTaskFeedback({
+          ok: true,
+          message: `Chính xác! Bạn đã tương tác thành công — Câu mẫu: "${currentTask.modelAnswerEn}"`,
+        });
+        maybeSpeak(currentTask.modelAnswerEn);
+      } else {
+        setTaskFeedback({
+          ok: false,
+          message: `Hãy bấm trực tiếp vào đồ vật hoặc nút tương tác (Đèn / Cửa / Sách) trong cảnh trước khi kiểm tra.`,
+        });
       }
       return;
     }
@@ -143,19 +249,19 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
       markWorldEnvCompleted(activeEnv.id);
       setTaskFeedback({
         ok: true,
-        message: `Tốt lắm! Hãy đối chiếu câu mẫu: "${currentTask.modelAnswerEn}" và luyện đọc lại rõ ràng.`,
+        message: `Tốt lắm! Hãy đối chiếu câu mẫu: "${currentTask.modelAnswerEn}" và luyện nói lại tự nhiên.`,
       });
-      speakText(currentTask.modelAnswerEn, { lang: ttsAccent, rate: ttsRate });
+      maybeSpeak(currentTask.modelAnswerEn);
       return;
     }
 
-    // Spatial placement or navigation check (3D real coordinates OR 2D zone)
-    if (mode === '3d' && engine3DRef.current && currentTask.targetPosition) {
+    // Spatial placement or navigation check
+    if (renderMode === '3d' && engine3DRef.current && currentTask.targetPosition) {
       const snap = engine3DRef.current.getStateSnapshot();
       const actual = focusMovable === 'ball' ? snap.ballPos : snap.avatarPos;
       const t = currentTask.targetPosition;
       const dist = Math.hypot(actual.x - t.x, actual.z - t.z);
-      const yDiff = Math.abs(actual.y - (t.y > 0.6 ? 0.95 : 0));
+      const yDiff = Math.abs(actual.y - (t.y > 0.6 ? 0.74 : 0));
       const tol = currentTask.tolerance || 1.4;
       const ok = dist <= tol && (focusMovable === 'avatar' || yDiff <= 0.55);
       if (ok) {
@@ -164,18 +270,18 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
           ok: true,
           message: `Chính xác! Vị trí 3D đạt chuẩn — Câu mẫu: "${currentTask.modelAnswerEn}"`,
         });
-        speakText(currentTask.modelAnswerEn, { lang: ttsAccent, rate: ttsRate });
+        maybeSpeak(currentTask.modelAnswerEn);
       } else {
         setTaskFeedback({
           ok: false,
-          message: `Chưa đúng vị trí mục tiêu (khoảng cách hiện tại ${dist.toFixed(1)}m). Gợi ý: ${currentTask.hintEn}`,
+          message: `Chưa đúng vị trí mục tiêu (cách ${dist.toFixed(1)}m). Bạn có thể dùng nút "Đặt DƯỚI bàn" / "Đặt LÊN bàn" hoặc mũi tên điều khiển.`,
         });
       }
       return;
     }
 
-    // 2D Interactive distance check
-    const target2D = focusMovable === 'avatar' ? { x: 74, y: 46 } : { x: 50, y: 56 };
+    // 2D parity distance check
+    const target2D = focusMovable === 'avatar' ? { x: 74, y: 48 } : { x: 54, y: 70 };
     const dist2D = Math.hypot(pos2D.x - target2D.x, pos2D.y - target2D.y);
     if (dist2D <= 18) {
       markWorldEnvCompleted(activeEnv.id);
@@ -183,11 +289,11 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
         ok: true,
         message: `Chính xác trong mô phỏng 2D! Câu mẫu: "${currentTask.modelAnswerEn}"`,
       });
-      speakText(currentTask.modelAnswerEn, { lang: ttsAccent, rate: ttsRate });
+      maybeSpeak(currentTask.modelAnswerEn);
     } else {
       setTaskFeedback({
         ok: false,
-        message: `Hãy di chuyển đối tượng vào vòng đích xanh rồi bấm Kiểm tra kết quả.`,
+        message: `Hãy chạm vào vùng đích màu xanh (hoặc dùng mũi tên) để di chuyển đối tượng vào đúng vị trí.`,
       });
     }
   };
@@ -206,13 +312,13 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Zone 1: Title, Stage Scope & Environment Selector */}
+      {/* Header + 30 Environments Selector */}
       <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-teal-700 dark:text-teal-400">
-              English Virtual World 2D/3D · 30 Bối cảnh thực hành ({activeEnv.index}/30) ·{' '}
-              {mode === '3d' ? 'Mô phỏng 3D WebGL (Three.js)' : 'Mô phỏng 2D tương tác'}
+              Cambridge Interactive 2D/3D World · Bối cảnh {activeEnv.index}/30 · CEFR {activeEnv.cefrRange} ·{' '}
+              {renderMode === '3d' ? 'Mô phỏng 3D WebGL (Three.js)' : 'Mô phỏng 2D tương tác'}
             </p>
             <h1 className="mt-1 text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white">
               {activeEnv.nameEn} — {activeEnv.nameVi}
@@ -220,16 +326,51 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
             <p className="mt-1 text-[16px] text-slate-600 dark:text-slate-300">{activeEnv.objectiveVi}</p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowAllStages((v) => !v)}
-            className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-sm font-semibold text-slate-800 dark:text-slate-100 whitespace-nowrap"
-          >
-            {showAllStages ? 'Lọc theo cấp học hiện tại' : `Xem toàn bộ 30 bối cảnh (1–30)`}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowAllEnvs((v) => !v)}
+              className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap"
+            >
+              {showAllEnvs ? `Lọc riêng ${LEVEL_META[level].shortName}` : 'Xem đủ 30 bối cảnh (1–30)'}
+            </button>
+
+            <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200">
+              <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-600" />
+              <span>Chất lượng:</span>
+              <select
+                value={graphicsQuality}
+                onChange={(e) => setGraphicsQuality(e.target.value as 'auto' | 'low' | 'standard' | 'high')}
+                className="bg-transparent font-bold text-slate-900 dark:text-white focus:outline-none"
+              >
+                <option value="auto">Auto</option>
+                <option value="low">Low</option>
+                <option value="standard">Standard</option>
+                <option value="high">High</option>
+              </select>
+            </label>
+          </div>
         </div>
 
-        {/* Environment quick-selector rail */}
+        {/* 5 Practice Modes Switcher */}
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          {PRACTICE_MODES.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setPracticeMode(m.id)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors ${
+                practiceMode === m.id
+                  ? 'bg-indigo-700 border-indigo-700 text-white'
+                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-indigo-400'
+              }`}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+
+        {/* 30 Environments Rail */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
           {filteredEnvs.map((env) => {
             const active = env.id === activeEnv.id;
@@ -255,24 +396,22 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
         </div>
       </section>
 
-      {/* Zone 2 & Zone 3: 3D/2D Interactive Stage + Controls & Tasks */}
+      {/* Main Stage (8 cols) + Inspector & Tasks (4 cols) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        {/* Main Stage (8 cols) */}
         <div ref={stageContainerRef} className="xl:col-span-8 flex flex-col gap-4">
-          <div className="relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-900 h-[440px] sm:h-[490px]">
-            {mode === '3d' ? (
+          {/* Interactive Viewport */}
+          <div className="relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-900 h-[460px] sm:h-[520px]">
+            {renderMode === '3d' ? (
               <VirtualWorld3DEngine
                 ref={engine3DRef}
                 env={activeEnv}
                 targetPosition={currentTask.targetPosition}
                 focusMovable={focusMovable}
-                onObjectClicked={(name) => {
-                  setClickedLabel(name);
-                  speakText(name, { lang: ttsAccent, rate: ttsRate });
-                }}
+                graphicsQuality={graphicsQuality}
+                onSceneClick={handleSceneClick}
               />
             ) : (
-              /* Interactive 2D Simulation Stage */
+              /* Interactive 2D Mode with full object/character/lamp/door parity */
               <div
                 className="relative w-full h-full select-none cursor-crosshair overflow-hidden"
                 onClick={(e) => {
@@ -282,71 +421,111 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
                   setPos2D({ x: Math.max(8, Math.min(92, x)), y: Math.max(15, Math.min(88, y)) });
                 }}
               >
-                <img src={activeEnv.heroImage} alt={activeEnv.nameEn} className="w-full h-full object-cover" />
-                <div className="absolute inset-0 bg-slate-950/20" />
+                <img
+                  src={activeEnv.heroImage}
+                  alt={activeEnv.nameEn}
+                  className={`w-full h-full object-cover transition-all duration-300 ${lampOn ? 'brightness-100' : 'brightness-50'}`}
+                />
+                <div className="absolute inset-0 bg-slate-950/15" />
 
-                {/* Glowing 2D Target Drop Zone */}
+                {/* Interactive Object Hotspots in 2D */}
+                {activeEnv.interactiveObjects.map((obj) => (
+                  <button
+                    key={obj.id}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleObjectQuickAction(obj);
+                    }}
+                    style={{ left: `${obj.position2D.x}%`, top: `${obj.position2D.y}%` }}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 px-2.5 py-1.5 rounded-xl bg-slate-950/90 hover:bg-indigo-700 text-white text-xs font-bold border border-white/80 shadow-md transition-colors"
+                  >
+                    {obj.nameEn}
+                    {obj.interactiveType === 'toggle-lamp' ? (lampOn ? ' (ON)' : ' (OFF)') : ''}
+                    {obj.interactiveType === 'toggle-door' ? (doorOpen ? ' (Mở)' : ' (Đóng)') : ''}
+                  </button>
+                ))}
+
+                {/* 2D Target Drop Zone */}
                 <div
                   style={{
-                    left: focusMovable === 'avatar' ? '74%' : '50%',
-                    top: focusMovable === 'avatar' ? '46%' : '56%',
+                    left: focusMovable === 'avatar' ? '74%' : '54%',
+                    top: focusMovable === 'avatar' ? '48%' : '70%',
                   }}
                   className="absolute -translate-x-1/2 -translate-y-1/2 w-24 h-24 rounded-full border-4 border-dashed border-emerald-400 bg-emerald-500/20 flex items-center justify-center text-white text-xs font-bold text-center p-2 pointer-events-none"
                 >
                   Điểm đích
                 </div>
 
-                {/* Interactive Movable 2D Object / Character */}
+                {/* Movable 2D Object / Character */}
                 <div
                   style={{ left: `${pos2D.x}%`, top: `${pos2D.y}%` }}
                   className="absolute -translate-x-1/2 -translate-y-1/2 px-3 py-2 rounded-xl bg-amber-400 text-slate-950 font-bold text-xs shadow-lg border-2 border-white transition-all duration-150 pointer-events-none"
                 >
-                  {focusMovable === 'avatar' ? 'Nhân vật học sinh' : 'Vật thể tương tác'}
+                  {focusMovable === 'avatar' ? 'Nhân vật chính' : 'Quả bóng / Vật thể'}
                 </div>
               </div>
             )}
 
-            {/* Clean non-blurred solid caption overlays (zero backdrop-filter over WebGL!) */}
-            {clickedLabel && (
-              <div className="absolute top-3 left-3 px-3 py-1.5 rounded-lg bg-slate-950/90 text-white text-xs font-semibold">
-                Vừa chạm: {clickedLabel}
+            {/* Non-blurred solid top status bar (ZERO backdrop-filter over WebGL!) */}
+            <div className="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+              <div className="flex flex-wrap items-center gap-2 pointer-events-auto">
+                <span className="px-3 py-1.5 rounded-lg bg-slate-950/90 text-white text-xs font-bold">
+                  Đèn: {lampOn ? 'Bật' : 'Tắt'} · Cửa: {doorOpen ? 'Đang mở' : 'Đang đóng'}
+                </span>
+                {lastPropName && (
+                  <span className="px-3 py-1.5 rounded-lg bg-indigo-900/95 text-white text-xs font-semibold">
+                    Vừa chạm: {lastPropName}
+                  </span>
+                )}
               </div>
-            )}
 
-            {showNarration && (
-              <div className="absolute bottom-3 left-3 right-3 rounded-xl bg-slate-950/90 text-white p-3.5 border border-slate-700/80">
-                <p className="text-[15px] font-semibold leading-snug">{activeEnv.narrationEn}</p>
-                {showSubtitles && (
-                  <p className="mt-1 text-xs text-slate-300">{activeEnv.subtitleVi}</p>
+              <button
+                type="button"
+                onClick={() => setShowNarration((v) => !v)}
+                className="pointer-events-auto inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-950/90 hover:bg-slate-800 text-white text-xs font-semibold border border-slate-700"
+              >
+                {showNarration ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                {showNarration ? 'Thu gọn lời dẫn' : 'Hiện lời dẫn'}
+              </button>
+            </div>
+
+            {/* Collapsible Subtitle / Narration Overlay (4 Subtitle Modes) */}
+            {showNarration && subtitleMode !== 'hidden' && (
+              <div className="absolute bottom-3 left-3 right-3 rounded-xl bg-slate-950/92 text-white p-3.5 border border-slate-700/80">
+                {(subtitleMode === 'en-only' || subtitleMode === 'en-vi') && (
+                  <p className="text-[15px] font-semibold leading-snug">{activeEnv.narrationEn}</p>
+                )}
+                {(subtitleMode === 'en-vi' || subtitleMode === 'vi-support') && (
+                  <p className={`text-xs ${subtitleMode === 'vi-support' ? 'text-[14px] font-medium text-white' : 'mt-1 text-slate-300'}`}>
+                    {activeEnv.subtitleVi}
+                  </p>
                 )}
               </div>
             )}
           </div>
 
-          {/* Mandatory 13 Control Buttons Bar */}
+          {/* Complete Control Bar */}
           <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3">
             <div className="flex flex-wrap items-center gap-2">
-              {/* 1. Chuyển đổi 2D/3D */}
               <button
                 type="button"
-                onClick={() => setMode((m) => (m === '3d' ? '2d' : '3d'))}
+                onClick={() => setRenderMode((m) => (m === '3d' ? '2d' : '3d'))}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-semibold text-xs whitespace-nowrap"
               >
-                {mode === '3d' ? <Layers className="w-4 h-4" /> : <Box className="w-4 h-4" />}
-                Chuyển đổi 2D/3D ({mode.toUpperCase()})
+                {renderMode === '3d' ? <Layers className="w-4 h-4" /> : <Box className="w-4 h-4" />}
+                Chuyển đổi 2D/3D ({renderMode.toUpperCase()})
               </button>
 
-              {/* 2. Làm lại */}
               <button
                 type="button"
                 onClick={handleReset}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-semibold text-xs whitespace-nowrap"
               >
                 <RotateCcw className="w-4 h-4" />
-                Làm lại
+                Khôi phục góc nhìn & Làm lại
               </button>
 
-              {/* 3. Toàn màn hình */}
               <button
                 type="button"
                 onClick={handleFullscreen}
@@ -356,11 +535,10 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
                 Toàn màn hình
               </button>
 
-              {/* 4. Xoay */}
               <button
                 type="button"
                 onClick={() => {
-                  if (mode === '3d' && engine3DRef.current) {
+                  if (renderMode === '3d' && engine3DRef.current) {
                     setIsAutoRotating(engine3DRef.current.toggleAutoRotate());
                   }
                 }}
@@ -374,7 +552,6 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
                 Xoay
               </button>
 
-              {/* 5. Phóng to */}
               <button
                 type="button"
                 onClick={() => engine3DRef.current?.zoomIn()}
@@ -384,7 +561,6 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
                 Phóng to
               </button>
 
-              {/* 6. Thu nhỏ */}
               <button
                 type="button"
                 onClick={() => engine3DRef.current?.zoomOut()}
@@ -394,11 +570,10 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
                 Thu nhỏ
               </button>
 
-              {/* 7. Di chuyển */}
               <button
                 type="button"
                 onClick={() => {
-                  if (mode === '3d' && engine3DRef.current) {
+                  if (renderMode === '3d' && engine3DRef.current) {
                     setIsPanMode(engine3DRef.current.togglePanMode());
                   }
                 }}
@@ -409,111 +584,219 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
                 }`}
               >
                 <Move className="w-4 h-4" />
-                Di chuyển
+                Di chuyển camera
               </button>
 
-              {/* 8. Ẩn/hiện lời dẫn */}
               <button
                 type="button"
-                onClick={() => setShowNarration((v) => !v)}
+                onClick={() => setSoundEnabled((s) => !s)}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-semibold text-xs whitespace-nowrap"
               >
-                {showNarration ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                {showNarration ? 'Ẩn lời dẫn' : 'Hiện lời dẫn'}
+                {soundEnabled ? <Volume2 className="w-4 h-4 text-indigo-600" /> : <VolumeX className="w-4 h-4 text-slate-400" />}
+                {soundEnabled ? 'Âm thanh: Bật' : 'Âm thanh: Tắt'}
               </button>
 
-              {/* 9. Ẩn/hiện phụ đề */}
-              <button
-                type="button"
-                onClick={() => setShowSubtitles((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-semibold text-xs whitespace-nowrap"
-              >
-                <Captions className="w-4 h-4" />
-                {showSubtitles ? 'Ẩn phụ đề' : 'Hiện phụ đề'}
-              </button>
+              <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                <Captions className="w-4 h-4 text-indigo-600" />
+                <select
+                  value={subtitleMode}
+                  onChange={(e) => setSubtitleMode(e.target.value as SubtitleMode)}
+                  className="bg-transparent font-bold text-slate-900 dark:text-white focus:outline-none"
+                >
+                  {SUBTITLE_MODES.map((sm) => (
+                    <option key={sm.id} value={sm.id}>
+                      {sm.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
-              {/* 10. Nghe phát âm */}
               <button
                 type="button"
-                onClick={() => speakText(`${activeEnv.narrationEn} ${currentTask.instructionEn}`, { lang: ttsAccent, rate: ttsRate })}
+                onClick={() => maybeSpeak(`${activeEnv.narrationEn} ${currentTask.instructionEn}`)}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-semibold text-xs whitespace-nowrap"
               >
                 <Volume2 className="w-4 h-4" />
                 Nghe phát âm
               </button>
 
-              {/* 11. Ghi âm */}
               <button
                 type="button"
                 onClick={() => setShowRecorder((v) => !v)}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs whitespace-nowrap"
               >
                 <Mic className="w-4 h-4" />
-                Ghi âm
+                Ghi âm nói
               </button>
             </div>
 
-            {/* Object / Character spatial steering controls */}
-            {(currentTask.type === 'place-object' || currentTask.type === 'navigate' || currentTask.type === 'arrange-layout') && (
-              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 mr-1">
-                    Điều khiển {focusMovable === 'avatar' ? 'nhân vật' : 'vật thể'}:
-                  </span>
-                  <button type="button" onClick={() => handleNudge(-0.7, 0)} className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200" title="Sang trái">
-                    <ArrowLeft className="w-4 h-4" />
-                  </button>
-                  <button type="button" onClick={() => handleNudge(0, -0.7)} className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200" title="Đi tới">
-                    <ArrowUp className="w-4 h-4" />
-                  </button>
-                  <button type="button" onClick={() => handleNudge(0, 0.7)} className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200" title="Đi lùi">
-                    <ArrowDown className="w-4 h-4" />
-                  </button>
-                  <button type="button" onClick={() => handleNudge(0.7, 0)} className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200" title="Sang phải">
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-                </div>
+            {/* Interactive Scene Actions: Lamp, Door, Book, Spatial Controls */}
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = renderMode === '3d' && engine3DRef.current ? engine3DRef.current.toggleLamp() : !lampOn;
+                    setLampOn(next);
+                    maybeSpeak(next ? 'Turn on the lamp.' : 'Turn off the lamp.');
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold ${
+                    lampOn
+                      ? 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200'
+                      : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                  }`}
+                >
+                  <Lightbulb className="w-3.5 h-3.5" />
+                  {lampOn ? 'Tắt đèn' : 'Bật đèn'}
+                </button>
 
-                {focusMovable === 'ball' && mode === '3d' && (
-                  <div className="flex items-center gap-2">
+                {activeEnv.isIndoor && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = renderMode === '3d' && engine3DRef.current ? engine3DRef.current.toggleDoor() : !doorOpen;
+                        setDoorOpen(next);
+                        maybeSpeak(next ? 'Open the door.' : 'Close the door.');
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-200 text-xs font-bold"
+                    >
+                      <DoorOpen className="w-3.5 h-3.5" />
+                      {doorOpen ? 'Đóng cửa' : 'Mở cửa'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = renderMode === '3d' && engine3DRef.current ? engine3DRef.current.toggleBook() : !bookPicked;
+                        setBookPicked(next);
+                        maybeSpeak(next ? 'Pick up the storybook from the bookshelf.' : 'Put the storybook back on the shelf.');
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200 text-xs font-bold"
+                    >
+                      <BookOpen className="w-3.5 h-3.5" />
+                      {bookPicked ? 'Đặt lại sách' : 'Cầm sách'}
+                    </button>
+                  </>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 mr-1">
+                  Di chuyển {focusMovable === 'avatar' ? 'nhân vật' : 'vật thể'}:
+                </span>
+                <button type="button" onClick={() => handleNudge(-0.65, 0)} className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200" title="Sang trái">
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+                <button type="button" onClick={() => handleNudge(0, -0.65)} className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200" title="Đi tới">
+                  <ArrowUp className="w-4 h-4" />
+                </button>
+                <button type="button" onClick={() => handleNudge(0, 0.65)} className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200" title="Đi lùi">
+                  <ArrowDown className="w-4 h-4" />
+                </button>
+                <button type="button" onClick={() => handleNudge(0.65, 0)} className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200" title="Sang phải">
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                {focusMovable === 'ball' && renderMode === '3d' && (
+                  <>
                     <button
                       type="button"
                       onClick={() => engine3DRef.current?.placeBallOnTable()}
-                      className="px-3 py-1.5 rounded-lg bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 text-xs font-semibold"
+                      className="px-2.5 py-1.5 rounded-lg bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 text-xs font-bold"
                     >
                       Đặt LÊN bàn (ON)
                     </button>
                     <button
                       type="button"
                       onClick={() => engine3DRef.current?.placeBallUnderTable()}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-200 text-xs font-semibold"
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-200 text-xs font-bold"
                     >
-                      Đặt DƯỚI gầm bàn (UNDER)
+                      Đặt DƯỚI bàn (UNDER)
                     </button>
-                  </div>
+                  </>
                 )}
               </div>
-            )}
+            </div>
           </div>
+
+          {/* Clicked Object / Character Bilingual Inspector Card */}
+          {(inspectedObject || inspectedChar) && (
+            <div className="rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 p-5 flex flex-wrap items-start justify-between gap-4">
+              {inspectedObject ? (
+                <div className="space-y-1 flex-1 min-w-[240px]">
+                  <p className="text-xs font-bold uppercase text-indigo-700 dark:text-indigo-300">
+                    Đồ vật tương tác đang chọn
+                  </p>
+                  <h3 className="text-xl font-extrabold text-slate-900 dark:text-white">
+                    {inspectedObject.nameEn}{' '}
+                    <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
+                      {inspectedObject.phonetic}
+                    </span>
+                  </h3>
+                  <p className="text-sm font-semibold text-indigo-900 dark:text-indigo-200">
+                    Nghĩa tiếng Việt: {inspectedObject.nameVi}
+                  </p>
+                  <p className="text-sm text-slate-700 dark:text-slate-300 italic">
+                    “{inspectedObject.exampleEn}”
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{inspectedObject.actionHintVi}</p>
+                </div>
+              ) : (
+                inspectedChar && (
+                  <div className="space-y-1 flex-1 min-w-[240px]">
+                    <p className="text-xs font-bold uppercase text-teal-700 dark:text-teal-300">
+                      Nhân vật 3D đang trò chuyện ({inspectedChar.roleVi})
+                    </p>
+                    <h3 className="text-xl font-extrabold text-slate-900 dark:text-white">{inspectedChar.name}</h3>
+                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      “{inspectedChar.dialogueEn}”
+                    </p>
+                    <p className="text-sm text-slate-600 dark:text-slate-300">{inspectedChar.dialogueVi}</p>
+                  </div>
+                )
+              )}
+
+              <button
+                type="button"
+                onClick={() =>
+                  maybeSpeak(
+                    inspectedObject
+                      ? `${inspectedObject.nameEn}. ${inspectedObject.exampleEn}`
+                      : inspectedChar?.dialogueEn || '',
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold"
+              >
+                <Volume2 className="w-4 h-4" />
+                Nghe lại phát âm
+              </button>
+            </div>
+          )}
         </div>
 
-        {/* Zone 3: Meaningful Tasks, Vocabulary & Recorder (4 cols) */}
+        {/* Right Sidebar: Tasks, Characters Roleplay, Vocabulary & Recorder */}
         <aside className="xl:col-span-4 space-y-4">
           <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h2 className="text-lg font-bold text-slate-900 dark:text-white">
                 Nhiệm vụ thực hành ({taskIndex + 1}/{activeEnv.tasks.length})
               </h2>
-              <span className="text-xs font-semibold text-teal-700 dark:text-teal-400">
-                {activeEnv.unitReference}
+              <span className="text-xs font-bold text-teal-700 dark:text-teal-400">
+                {LEVEL_META[currentTask.cambridgeLevel].shortName}
               </span>
             </div>
+
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {PRACTICE_MODES.find((m) => m.id === practiceMode)?.desc}
+            </p>
 
             <div className="p-4 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 space-y-1.5">
               <p className="text-[16px] font-bold text-indigo-950 dark:text-indigo-100">
                 {currentTask.instructionEn}
               </p>
-              <p className="text-sm text-indigo-800 dark:text-indigo-300">{currentTask.instructionVi}</p>
+              {practiceMode !== 'challenge' && (
+                <p className="text-sm text-indigo-800 dark:text-indigo-300">{currentTask.instructionVi}</p>
+              )}
             </div>
 
             {currentTask.type === 'dialogue-choice' && currentTask.choices && (
@@ -535,9 +818,18 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
               </div>
             )}
 
-            <p className="text-xs text-slate-500 dark:text-slate-400">Gợi ý: {currentTask.hintEn}</p>
+            {practiceMode !== 'challenge' && (
+              <p className="text-xs text-slate-500 dark:text-slate-400">Gợi ý: {currentTask.hintEn}</p>
+            )}
 
-            {/* 12. Kiểm tra kết quả & 13. Nhiệm vụ tiếp theo */}
+            {practiceMode === 'teacher' && (
+              <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-xs text-amber-900 dark:text-amber-200 space-y-1">
+                <p className="font-bold">Gợi ý tổ chức lớp học (Teacher Mode):</p>
+                <p>1. Chiếu toàn màn hình, mời 1 học sinh lên tương tác chạm đồ vật 3D và đọc câu mẫu.</p>
+                <p>2. Hỏi cả lớp câu hỏi mở rộng theo trình độ {LEVEL_META[level].shortName} ({LEVEL_META[level].cefr}).</p>
+              </div>
+            )}
+
             <div className="flex items-center gap-2 pt-1">
               <button
                 type="button"
@@ -553,7 +845,7 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
                 className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-semibold text-sm whitespace-nowrap"
               >
                 <SkipForward className="w-4 h-4" />
-                Nhiệm vụ tiếp theo
+                Tiếp theo
               </button>
             </div>
 
@@ -570,7 +862,35 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
             )}
           </section>
 
-          {/* Key Vocabulary for Current World */}
+          {/* Characters in Scene (Interactive Role Play Cast) */}
+          <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-3">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Users className="w-4 h-4 text-teal-600" />
+              Nhân vật trong bối cảnh ({activeEnv.characters.length})
+            </h3>
+            <div className="space-y-2">
+              {activeEnv.characters.map((ch) => (
+                <button
+                  key={ch.id}
+                  type="button"
+                  onClick={() => {
+                    setInspectedChar(ch);
+                    setInspectedObject(null);
+                    maybeSpeak(ch.dialogueEn);
+                  }}
+                  className="w-full p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 hover:bg-teal-50 dark:hover:bg-teal-950/40 text-left transition-colors flex items-start justify-between gap-2"
+                >
+                  <div>
+                    <p className="font-bold text-sm text-slate-900 dark:text-white">{ch.name}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">{ch.roleVi}</p>
+                  </div>
+                  <Volume2 className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
+                </button>
+              ))}
+            </div>
+          </section>
+
+          {/* Vocabulary in Scene */}
           <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-3">
             <h3 className="text-base font-bold text-slate-900 dark:text-white">Từ vựng bối cảnh</h3>
             <div className="grid grid-cols-1 gap-2">
@@ -578,7 +898,7 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
                 <button
                   key={v.word}
                   type="button"
-                  onClick={() => speakText(v.word, { lang: ttsAccent, rate: ttsRate })}
+                  onClick={() => maybeSpeak(`${v.word}. ${v.exampleEn}`)}
                   className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-left transition-colors"
                 >
                   <div>
@@ -593,11 +913,10 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
             </div>
           </section>
 
-          {/* Speaking Recorder when Recording is active or task is speak-record */}
-          {(showRecorder || currentTask.type === 'speak-record') && (
+          {(showRecorder || currentTask.type === 'speak-record' || practiceMode === 'roleplay') && (
             <SpeakingRecorder
               lessonId={activeEnv.id}
-              lessonTitle={`3D World: ${activeEnv.nameEn}`}
+              lessonTitle={`Cambridge 3D World: ${activeEnv.nameEn}`}
               promptText={currentTask.instructionEn}
               modelAnswer={currentTask.modelAnswerEn}
               accent={ttsAccent}
