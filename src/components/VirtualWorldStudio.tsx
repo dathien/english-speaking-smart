@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -45,6 +45,9 @@ interface VirtualWorldStudioProps {
   initialEnvId?: string | null;
   ttsAccent: 'en-GB' | 'en-US';
   ttsRate: number;
+  externalEnvScope?: 'all' | 'level';
+  externalRenderMode?: '3d' | '2d';
+  onRenderModeChange?: (mode: '3d' | '2d') => void;
 }
 
 const PRACTICE_MODES: Array<{ id: PracticeMode; label: string; desc: string }> = [
@@ -66,12 +69,14 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
   initialEnvId,
   ttsAccent,
   ttsRate,
+  externalEnvScope,
+  externalRenderMode,
 }) => {
   const { level, graphicsQuality, setGraphicsQuality, progress, markWorldEnvCompleted } = useCambridge();
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
   const engine3DRef = useRef<VirtualWorld3DHandle | null>(null);
 
-  const [showAllEnvs, setShowAllEnvs] = useState(true);
+  const [showAllEnvs, setShowAllEnvs] = useState(externalEnvScope ? externalEnvScope === 'all' : true);
 
   const filteredEnvs = useMemo(() => {
     if (showAllEnvs) return VIRTUAL_WORLD_ENVS;
@@ -89,7 +94,19 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
     );
   }, [selectedEnvId, filteredEnvs]);
 
-  const [renderMode, setRenderMode] = useState<'3d' | '2d'>('3d');
+  const [renderMode, setRenderMode] = useState<'3d' | '2d'>(externalRenderMode || '3d');
+
+  useEffect(() => {
+    if (externalEnvScope) setShowAllEnvs(externalEnvScope === 'all');
+  }, [externalEnvScope]);
+
+  useEffect(() => {
+    if (externalRenderMode) setRenderMode(externalRenderMode);
+  }, [externalRenderMode]);
+
+  useEffect(() => {
+    if (initialEnvId) setSelectedEnvId(initialEnvId);
+  }, [initialEnvId]);
   const [practiceMode, setPracticeMode] = useState<PracticeMode>('explore');
   const [subtitleMode, setSubtitleMode] = useState<SubtitleMode>('en-vi');
   const [showNarration, setShowNarration] = useState(true);

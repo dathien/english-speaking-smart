@@ -59,13 +59,29 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Smooth touch-friendly horizontal sub-bars without visible ugliness */
+/* Smooth touch-friendly horizontal sub-bars without hiding overflow text */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+.nav-scroll-row {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
+  -webkit-overflow-scrolling: touch;
+}
+.nav-scroll-row::-webkit-scrollbar {
+  height: 5px;
+}
+.nav-scroll-row::-webkit-scrollbar-track {
+  background: transparent;
+}
+.nav-scroll-row::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.45);
+  border-radius: 9999px;
 }
 
 /* Respect reduced motion preferences */

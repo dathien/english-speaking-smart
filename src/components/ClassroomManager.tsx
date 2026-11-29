@@ -44,14 +44,33 @@ const COMMENT_TEMPLATES = [
   'Cần luyện thêm âm cuối (/s/, /t/, /d/) và phản xạ hỏi ngược ở Part 2 Flyers.',
 ];
 
+export type ClassroomTab = 'roster' | 'assignments' | 'assessment' | 'recordings' | 'smart-camera';
+
 interface ClassroomManagerProps {
   role: UserRole;
   allLessons: Lesson[];
+  externalTab?: ClassroomTab;
+  onTabChange?: (tab: ClassroomTab) => void;
   onOpenLesson: (lesson: Lesson) => void;
 }
 
-export const ClassroomManager: React.FC<ClassroomManagerProps> = ({ role, allLessons, onOpenLesson }) => {
-  const [tab, setTab] = useState<'roster' | 'assignments' | 'assessment' | 'recordings' | 'smart-camera'>('roster');
+export const ClassroomManager: React.FC<ClassroomManagerProps> = ({
+  role,
+  allLessons,
+  externalTab,
+  onTabChange,
+  onOpenLesson,
+}) => {
+  const [tab, setTabState] = useState<ClassroomTab>(externalTab || 'roster');
+
+  useEffect(() => {
+    if (externalTab) setTabState(externalTab);
+  }, [externalTab]);
+
+  const setTab = (next: ClassroomTab) => {
+    setTabState(next);
+    onTabChange?.(next);
+  };
   const [classes, setClasses] = useState<ClassroomGroup[]>([]);
   const [activeClassId, setActiveClassId] = useState('');
   const [students, setStudents] = useState<Student[]>([]);

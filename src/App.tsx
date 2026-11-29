@@ -7,34 +7,21 @@ import {
   ClipboardCheck,
   Database,
   Download,
-  Edit3,
   Gamepad2,
-  GraduationCap,
-  HelpCircle,
-  Home,
-  Images,
   Layers,
-  Menu,
   Mic,
-  Moon,
   Play,
-  Presentation,
   RotateCcw,
   Search,
-  Settings as SettingsIcon,
-  ShieldCheck,
   SlidersHorizontal,
   Smartphone,
   Sparkles,
-  Sun,
-  Users,
   Volume2,
-  WifiOff,
-  Wrench,
   X,
 } from 'lucide-react';
 import type {
   AppSettings,
+  CambridgeLevel,
   CambridgePart,
   CambridgeSkillTab,
   CambridgeSpeakingSet,
@@ -49,7 +36,6 @@ import {
   LEVEL_META,
   isYLELevel,
 } from './data/assets';
-import { filterAssets } from './data/assetManager';
 import {
   CAMBRIDGE_30_TOPICS,
   CAMBRIDGE_THEMATIC_UNITS,
@@ -61,18 +47,29 @@ import {
   getSpeakingSetsByLevel,
 } from './data/cambridgeSpeakingSets';
 import { VIRTUAL_WORLD_ENVS } from './data/virtualWorldData';
-import { GAMES_CATALOG } from './components/games/GameDatasets';
+import { GAMES_CATALOG, type GameMetadata } from './components/games/GameDatasets';
 import { getLessonStats, mergeLessonsWithCustom } from './data/lessonIndex';
 import { DEFAULT_SETTINGS, db, ensureInitialLocalData } from './engines/StorageEngine';
 import { CambridgeProvider, useCambridge } from './context/CambridgeContext';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import {
+  AppHeader,
+  type BreadcrumbSegment,
+  type ContextualNavItem,
+} from './components/AppHeader';
 import { LessonCard } from './components/LessonCard';
 import { LessonWorkspace } from './components/LessonWorkspace';
 import { MobileRemoteView } from './components/MobileRemoteView';
 import { PWAInstallModal, type SettingsModalTab } from './components/PWAInstallModal';
 import { SpeakingRecorder } from './components/SpeakingRecorder';
 import { speakText } from './engines/SpeakingEngine';
+import type { AssessmentTab } from './components/AssessmentCenter';
+import type { ClassroomTab } from './components/ClassroomManager';
+import type {
+  TeacherToolGroupAnchor,
+  TeacherToolSection,
+} from './components/TeacherToolsHub';
 
 // Lazy-loaded heavy modules for fast initial load and code splitting
 const CambridgeLearningWorkspace = lazy(() =>
@@ -100,19 +97,14 @@ const PresentationStudio = lazy(() =>
     default: m.PresentationStudio,
   })),
 );
-const LessonEditor = lazy(() =>
-  import('./components/LessonEditor').then((m) => ({
-    default: m.LessonEditor,
+const TeacherToolsHub = lazy(() =>
+  import('./components/TeacherToolsHub').then((m) => ({
+    default: m.TeacherToolsHub,
   })),
 );
 const ClassroomManager = lazy(() =>
   import('./components/ClassroomManager').then((m) => ({
     default: m.ClassroomManager,
-  })),
-);
-const UserGuide = lazy(() =>
-  import('./components/UserGuide').then((m) => ({
-    default: m.UserGuide,
   })),
 );
 
@@ -122,29 +114,37 @@ const ROLE_LABELS: Record<UserRole, string> = {
   parent: 'Phụ huynh',
 };
 
-const MAIN_NAV_ITEMS: Array<{
-  id: MainRoute;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-}> = [
-  { id: 'home', label: 'Trang chủ', icon: Home },
-  { id: 'learning', label: 'Học tập', icon: BookOpen },
-  { id: 'virtual-world', label: 'Thực hành 2D/3D', icon: Box },
-  { id: 'games', label: 'Trò chơi', icon: Gamepad2 },
-  { id: 'exam-prep', label: 'Luyện thi', icon: ClipboardCheck },
-  { id: 'teacher-tools', label: 'Công cụ giáo viên', icon: Wrench },
-  { id: 'classroom', label: 'Quản lý lớp học', icon: Users },
-  { id: 'settings', label: 'Cài đặt', icon: SettingsIcon },
+const ROUTE_LABELS: Record<MainRoute, string> = {
+  home: 'Trang chủ',
+  learning: 'Học tập',
+  'virtual-world': 'Lab 2D/3D',
+  games: 'Trò chơi',
+  'exam-prep': 'Luyện thi',
+  'teacher-tools': 'Công cụ GV',
+  classroom: 'Lớp học',
+  settings: 'Cài đặt',
+  guide: 'Hướng dẫn',
+  remote: 'Điều khiển từ xa',
+};
+
+const VALID_ROUTES: MainRoute[] = [
+  'home',
+  'learning',
+  'virtual-world',
+  'games',
+  'exam-prep',
+  'teacher-tools',
+  'classroom',
+  'settings',
 ];
 
 type LearningSubView = 'units' | 'speaking';
-type TeacherToolTab = 'editor' | 'assets' | 'present' | 'remote' | 'guide';
 
 const SuspenseFallback: React.FC = () => (
   <div className="flex min-h-[340px] items-center justify-center rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8">
     <div className="text-center space-y-2">
       <div className="mx-auto h-9 w-9 animate-spin rounded-full border-4 border-indigo-200 border-t-indigo-600" />
-      <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">
+      <p className="text-[15px] font-semibold text-slate-600 dark:text-slate-300">
         Đang tải học liệu Cambridge...
       </p>
     </div>
@@ -168,32 +168,31 @@ const SpeakingSetPlayer: React.FC<{
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100"
+            className="inline-flex items-center gap-1.5 min-h-[42px] rounded-[10px] border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 text-[15px] font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 whitespace-nowrap"
           >
-            <ArrowLeft className="h-4 w-4" /> Quay lại danh sách
+            <ArrowLeft className="h-[18px] w-[18px]" /> Quay lại danh sách
           </button>
           <div>
-            <p className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
-              {speakingSet.code} · {levelMeta.shortName} ({levelMeta.cefr}) · {speakingSet.partName}
+            <p className="text-sm font-bold text-indigo-600 dark:text-indigo-400">
+              {speakingSet.code} · {levelMeta.shortName} – {levelMeta.cefr} · {speakingSet.partName}
             </p>
             <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">
               {speakingSet.title}
             </h2>
-            <p className="text-sm text-slate-600 dark:text-slate-300">{speakingSet.titleVi}</p>
+            <p className="text-[15px] text-slate-600 dark:text-slate-300">{speakingSet.titleVi}</p>
           </div>
         </div>
-        <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+        <span className="text-[15px] font-semibold text-slate-500 dark:text-slate-400">
           Chủ đề: {speakingSet.topicVi} · ~{speakingSet.durationMinutes} phút
         </span>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-7 space-y-5">
-          {/* Visual prompt image */}
           <div className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm">
             <div className="aspect-video w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
               <img
@@ -204,8 +203,8 @@ const SpeakingSetPlayer: React.FC<{
             </div>
             <div className="p-5 space-y-4">
               <div className="rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/70 dark:bg-indigo-950/30 p-4 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-extrabold uppercase tracking-wide text-indigo-900 dark:text-indigo-300">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-[15px] font-extrabold text-indigo-900 dark:text-indigo-300">
                     Kịch bản Giám khảo (Examiner Script)
                   </h3>
                   <button
@@ -213,9 +212,9 @@ const SpeakingSetPlayer: React.FC<{
                     onClick={() =>
                       speakText(speakingSet.examinerScript, { lang: ttsAccent, rate: ttsRate })
                     }
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700"
+                    className="inline-flex items-center gap-1.5 min-h-[40px] rounded-[10px] bg-indigo-600 px-3.5 text-[15px] font-bold text-white hover:bg-indigo-700 whitespace-nowrap"
                   >
-                    <Volume2 className="h-3.5 w-3.5" /> Nghe câu hỏi
+                    <Volume2 className="h-[18px] w-[18px]" /> Nghe câu hỏi
                   </button>
                 </div>
                 <p className="text-base font-medium text-slate-900 dark:text-slate-100 leading-relaxed">
@@ -224,8 +223,8 @@ const SpeakingSetPlayer: React.FC<{
               </div>
 
               <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 p-4 space-y-1.5">
-                <h4 className="text-xs font-extrabold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                  Nhiệm vụ thí sinh (Candidate Prompt · {speakingSet.partNameVi})
+                <h4 className="text-sm font-extrabold text-slate-500 dark:text-slate-400">
+                  Nhiệm vụ thí sinh ({speakingSet.partNameVi})
                 </h4>
                 <p className="text-base font-semibold text-slate-800 dark:text-slate-100">
                   {speakingSet.candidatePrompt}
@@ -234,7 +233,7 @@ const SpeakingSetPlayer: React.FC<{
 
               {speakingSet.discussionPoints && speakingSet.discussionPoints.length > 0 && (
                 <div className="space-y-2">
-                  <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  <h4 className="text-[15px] font-extrabold text-slate-900 dark:text-white">
                     Gợi ý thảo luận tương tác ({speakingSet.discussionPoints.length} ý)
                   </h4>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -243,9 +242,9 @@ const SpeakingSetPlayer: React.FC<{
                         key={idx}
                         type="button"
                         onClick={() => speakText(pt, { lang: ttsAccent, rate: ttsRate })}
-                        className="flex items-start gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-3 text-left text-sm font-medium text-slate-800 dark:text-slate-100 hover:border-indigo-400"
+                        className="flex items-start gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-3 text-left text-[15px] font-medium text-slate-800 dark:text-slate-100 hover:border-indigo-400"
                       >
-                        <Volume2 className="h-4 w-4 text-indigo-600 shrink-0 mt-0.5" />
+                        <Volume2 className="h-[18px] w-[18px] text-indigo-600 shrink-0 mt-0.5" />
                         <span>{pt}</span>
                       </button>
                     ))}
@@ -255,7 +254,7 @@ const SpeakingSetPlayer: React.FC<{
 
               {speakingSet.questions.length > 0 && (
                 <div className="space-y-2">
-                  <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  <h4 className="text-[15px] font-extrabold text-slate-900 dark:text-white">
                     Câu hỏi luyện tập &amp; mở rộng ({speakingSet.questions.length})
                   </h4>
                   <ul className="space-y-2">
@@ -265,20 +264,20 @@ const SpeakingSetPlayer: React.FC<{
                         className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 space-y-1"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                          <span className="text-[15px] font-semibold text-slate-800 dark:text-slate-100">
                             {idx + 1}. {q.prompt}
                           </span>
                           <button
                             type="button"
                             onClick={() => speakText(q.prompt, { lang: ttsAccent, rate: ttsRate })}
-                            className="rounded-lg bg-slate-100 dark:bg-slate-700 p-1.5 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100"
+                            className="rounded-lg bg-slate-100 dark:bg-slate-700 p-2 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100"
                             title="Đọc câu hỏi"
                           >
-                            <Volume2 className="h-4 w-4" />
+                            <Volume2 className="h-[18px] w-[18px]" />
                           </button>
                         </div>
                         {q.vietnameseHint && (
-                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                          <p className="text-sm text-slate-500 dark:text-slate-400">
                             Gợi ý: {q.vietnameseHint}
                           </p>
                         )}
@@ -292,7 +291,6 @@ const SpeakingSetPlayer: React.FC<{
         </div>
 
         <div className="lg:col-span-5 space-y-5">
-          {/* Useful Language & Model Response */}
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm space-y-4">
             <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
               Cấu trúc ăn điểm ({levelMeta.cefr})
@@ -301,7 +299,7 @@ const SpeakingSetPlayer: React.FC<{
               {speakingSet.usefulLanguage.map((phrase: string, idx: number) => (
                 <li
                   key={idx}
-                  className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm font-medium text-slate-800 dark:text-slate-200"
+                  className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 dark:bg-slate-800 px-3 py-2 text-[15px] font-medium text-slate-800 dark:text-slate-200"
                 >
                   <span>{phrase}</span>
                   <button
@@ -310,7 +308,7 @@ const SpeakingSetPlayer: React.FC<{
                     className="text-indigo-600 dark:text-indigo-400 hover:text-indigo-800"
                     title="Nghe phát âm mẫu"
                   >
-                    <Volume2 className="h-4 w-4" />
+                    <Volume2 className="h-[18px] w-[18px]" />
                   </button>
                 </li>
               ))}
@@ -320,48 +318,42 @@ const SpeakingSetPlayer: React.FC<{
               <button
                 type="button"
                 onClick={() => setShowSample((s) => !s)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-3.5 py-2 text-sm font-bold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100"
+                className="inline-flex items-center gap-1.5 min-h-[40px] rounded-[10px] bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-3.5 text-[15px] font-bold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100"
               >
-                <Sparkles className="h-4 w-4" />
+                <Sparkles className="h-[18px] w-[18px]" />
                 {showSample ? 'Ẩn câu trả lời tham khảo' : 'Xem câu trả lời tham khảo'}
               </button>
               {showSample && (
                 <div className="rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/60 dark:bg-emerald-950/30 p-3.5 space-y-2">
-                  <p className="text-sm text-slate-800 dark:text-slate-100 leading-relaxed">
+                  <p className="text-[15px] text-slate-800 dark:text-slate-100 leading-relaxed">
                     {primaryModelAnswer}
                   </p>
                   <button
                     type="button"
-                    onClick={() => speakText(primaryModelAnswer, { lang: ttsAccent, rate: ttsRate })}
-                    className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:underline"
+                    onClick={() =>
+                      speakText(primaryModelAnswer, { lang: ttsAccent, rate: ttsRate })
+                    }
+                    className="inline-flex items-center gap-1.5 text-[15px] font-bold text-emerald-700 dark:text-emerald-300 hover:underline"
                   >
-                    <Volume2 className="h-3.5 w-3.5" /> Nghe câu trả lời mẫu
+                    <Volume2 className="h-[18px] w-[18px]" /> Nghe câu trả lời mẫu
                   </button>
                 </div>
               )}
             </div>
 
             <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
-              <h4 className="text-xs font-extrabold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-2">
+              <h4 className="text-sm font-extrabold text-slate-500 dark:text-slate-400 mb-2">
                 Tiêu chí đánh giá Cambridge Speaking
               </h4>
-              <div className="flex flex-wrap gap-1.5">
-                {speakingSet.assessmentCriteria.map((c, idx) => (
-                  <span
-                    key={idx}
-                    className="rounded-lg bg-slate-100 dark:bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-300"
-                  >
-                    {c}
-                  </span>
-                ))}
-              </div>
+              <p className="text-[15px] text-slate-700 dark:text-slate-300">
+                {speakingSet.assessmentCriteria.join(' · ')}
+              </p>
             </div>
           </div>
 
-          {/* Live Recording */}
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
             <h3 className="text-base font-extrabold text-slate-900 dark:text-white mb-3 flex items-center gap-2">
-              <Mic className="h-4 w-4 text-orange-600" /> Ghi âm luyện nói &amp; Lưu bài
+              <Mic className="h-5 w-5 text-orange-600" /> Ghi âm luyện nói &amp; Lưu bài
             </h3>
             <SpeakingRecorder
               lessonId={speakingSet.id}
@@ -398,29 +390,41 @@ const CambridgeAppShell: React.FC = () => {
     hasActiveFilters,
     markLessonVisited,
     toggleLessonFavorite,
+    canNavigateAway,
   } = useCambridge();
 
   const pwa = usePWAInstall();
 
-  // Remote query detection (runs safely before any render branch)
-  const initialRemoteInfo = useMemo(() => {
+  // Read initial URL state cleanly (route / remote / level / skill / teacher tool)
+  const initialUrlState = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
     const pathIsRemote = window.location.pathname.endsWith('/remote');
     const isRemote = pathIsRemote || params.get('remote') === '1' || params.has('room');
+    const routeParam = params.get('route') as MainRoute | null;
+    const initialRoute: MainRoute =
+      routeParam && VALID_ROUTES.includes(routeParam) ? routeParam : 'home';
+    const levelParam = params.get('level') as CambridgeLevel | null;
+    const validLevelParam =
+      levelParam && CAMBRIDGE_LEVELS_ORDER.includes(levelParam) ? levelParam : null;
+    const skillParam = params.get('skill') as CambridgeSkillTab | null;
+
     return {
       isRemote,
       roomCode: params.get('room') || '',
       laptopTest: params.get('laptopTest') === '1',
+      initialRoute,
+      validLevelParam,
+      skillParam,
     };
   }, []);
 
   // ALL React state hooks declared strictly at top level (zero hooks after early returns)
-  const [remoteMode, setRemoteMode] = useState(initialRemoteInfo.isRemote);
-  const [remoteInitialRoom, setRemoteInitialRoom] = useState(initialRemoteInfo.roomCode);
-  const [remoteLaptopTest, setRemoteLaptopTest] = useState(initialRemoteInfo.laptopTest);
+  const [remoteMode, setRemoteMode] = useState(initialUrlState.isRemote);
+  const [remoteInitialRoom, setRemoteInitialRoom] = useState(initialUrlState.roomCode);
+  const [remoteLaptopTest, setRemoteLaptopTest] = useState(initialUrlState.laptopTest);
 
-  const [route, setRoute] = useState<MainRoute>('home');
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [route, setRoute] = useState<MainRoute>(initialUrlState.initialRoute);
+  const [headerCollapsed, setHeaderCollapsed] = useState(false);
 
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [customLessons, setCustomLessons] = useState<Lesson[]>([]);
@@ -433,8 +437,21 @@ const CambridgeAppShell: React.FC = () => {
   const [activeSpeakingSet, setActiveSpeakingSet] = useState<CambridgeSpeakingSet | null>(null);
   const [speakingPartFilter, setSpeakingPartFilter] = useState<CambridgePart | 'all'>('all');
 
-  // Virtual World deep-link
+  // Contextual sub-bar states synchronized with each workspace
   const [activeWorldEnvId, setActiveWorldEnvId] = useState<string | null>(null);
+  const [worldEnvScope, setWorldEnvScope] = useState<'all' | 'level'>('all');
+  const [worldRenderMode, setWorldRenderMode] = useState<'3d' | '2d'>('3d');
+
+  const [gameCategoryFilter, setGameCategoryFilter] = useState<'all' | GameMetadata['category']>('all');
+  const [gameLevelOnly, setGameLevelOnly] = useState(false);
+
+  const [examTab, setExamTab] = useState<AssessmentTab>('mock-test');
+  const [classroomTab, setClassroomTab] = useState<ClassroomTab>('roster');
+
+  // Teacher Tools Hub state
+  const [teacherSection, setTeacherSection] = useState<TeacherToolSection>('overview');
+  const [teacherGroupFilter, setTeacherGroupFilter] = useState<TeacherToolGroupAnchor>('all');
+  const [editorTargetLesson, setEditorTargetLesson] = useState<Lesson | null>(null);
 
   // Presentation Studio overlay
   const [presentingState, setPresentingState] = useState<{
@@ -442,15 +459,44 @@ const CambridgeAppShell: React.FC = () => {
     stage: LessonStage;
   } | null>(null);
 
-  // Teacher Tools sub-tab + Editor target
-  const [teacherTab, setTeacherTab] = useState<TeacherToolTab>('editor');
-  const [editorTargetLesson, setEditorTargetLesson] = useState<Lesson | null>(null);
-  const [assetSearch, setAssetSearch] = useState('');
-
   // Offline / Backup modal
   const [pwaModalOpen, setPwaModalOpen] = useState(false);
   const [pwaModalTab, setPwaModalTab] = useState<SettingsModalTab>('install');
   const [settingsNotice, setSettingsNotice] = useState('');
+
+  // Apply explicit ?level= or ?skill= from URL on first mount without clobbering saved default PET
+  useEffect(() => {
+    if (initialUrlState.validLevelParam && initialUrlState.validLevelParam !== level) {
+      setLevel(initialUrlState.validLevelParam);
+    }
+    if (initialUrlState.skillParam) {
+      setActiveSkill(initialUrlState.skillParam);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Keep URL query synchronized with active route, level, and skill
+  useEffect(() => {
+    if (remoteMode) return;
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('route', route);
+      url.searchParams.set('level', level);
+      if (route === 'learning' && activeSkill !== 'overview') {
+        url.searchParams.set('skill', activeSkill);
+      } else {
+        url.searchParams.delete('skill');
+      }
+      if (route === 'teacher-tools' && teacherSection !== 'overview') {
+        url.searchParams.set('tool', teacherSection);
+      } else {
+        url.searchParams.delete('tool');
+      }
+      window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+    } catch {
+      // Ignore history restriction in sandboxed environments
+    }
+  }, [route, level, activeSkill, teacherSection, remoteMode]);
 
   const loadLocalDatabase = useCallback(async () => {
     await ensureInitialLocalData();
@@ -482,7 +528,7 @@ const CambridgeAppShell: React.FC = () => {
   const levelMeta = LEVEL_META[level];
   const isYLE = isYLELevel(level);
 
-  // Reset active detail view if user switches Cambridge level so data stays synced to selected level
+  // Sync detail views smoothly when user switches Cambridge level (never auto-changing level when switching route!)
   useEffect(() => {
     setActiveUnit((prev) => {
       if (!prev) return null;
@@ -540,24 +586,41 @@ const CambridgeAppShell: React.FC = () => {
     });
   }, [level, speakingPartFilter, searchQuery]);
 
-  // Filtered Cambridge 16:9 visual assets for Teacher Tools -> Asset Manager
-  const filteredAssets = useMemo(
-    () => filterAssets({ level, search: assetSearch }),
-    [level, assetSearch],
+  // Guarded route navigation (protects unsaved edits in LessonEditor!)
+  const handleNavigateRoute = useCallback(
+    (nextRoute: MainRoute) => {
+      if (nextRoute !== route && !canNavigateAway()) return;
+      setRoute(nextRoute);
+      if (nextRoute === 'learning') {
+        setActiveUnit(null);
+        setActiveYLELesson(null);
+        setActiveSpeakingSet(null);
+      }
+      if (nextRoute === 'teacher-tools') {
+        setTeacherSection('overview');
+        setTeacherGroupFilter('all');
+      }
+    },
+    [route, canNavigateAway],
   );
 
-  // Skill bar click handler (Tier 3)
+  // Skill bar click handler (Contextual bar on Learning)
   const handleSelectSkillTab = useCallback(
     (tab: CambridgeSkillTab) => {
-      setActiveSkill(tab);
       if (tab === 'practice') {
+        if (route !== 'virtual-world' && !canNavigateAway()) return;
+        setActiveSkill(tab);
         setRoute('virtual-world');
         return;
       }
       if (tab === 'mock-test') {
+        if (route !== 'exam-prep' && !canNavigateAway()) return;
+        setActiveSkill(tab);
+        setExamTab('mock-test');
         setRoute('exam-prep');
         return;
       }
+      setActiveSkill(tab);
       setRoute('learning');
       if (tab === 'speaking' && !activeUnit) {
         setLearningSubView('speaking');
@@ -565,7 +628,7 @@ const CambridgeAppShell: React.FC = () => {
         setLearningSubView('units');
       }
     },
-    [setActiveSkill, activeUnit],
+    [route, canNavigateAway, setActiveSkill, activeUnit],
   );
 
   const openUnit = useCallback(
@@ -599,7 +662,7 @@ const CambridgeAppShell: React.FC = () => {
 
   const openEditorForLesson = useCallback((lesson: Lesson | null) => {
     setEditorTargetLesson(lesson);
-    setTeacherTab('editor');
+    setTeacherSection('editor');
     setRoute('teacher-tools');
   }, []);
 
@@ -625,6 +688,343 @@ const CambridgeAppShell: React.FC = () => {
       setRoute('learning');
     }
   }, [progress.recentLessonId, setLevel, openUnit, allLessons, openYLELesson]);
+
+  // Build Contextual Navigation Bar items ONLY for routes that need contextual filters/skills
+  const { contextualLabel, contextualItems } = useMemo<{
+    contextualLabel?: string;
+    contextualItems: ContextualNavItem[];
+  }>(() => {
+    if (route === 'learning') {
+      return {
+        contextualLabel: 'Kỹ năng',
+        contextualItems: levelMeta.skillTabs.map((skillTab) => ({
+          id: skillTab.id,
+          label: skillTab.label,
+          tooltip: `${skillTab.label} – ${levelMeta.shortName} (${levelMeta.cefr})`,
+          active: activeSkill === skillTab.id,
+          highlight: skillTab.id === 'use-of-english',
+          onClick: () => handleSelectSkillTab(skillTab.id),
+        })),
+      };
+    }
+
+    if (route === 'virtual-world') {
+      return {
+        contextualLabel: 'Bộ lọc Lab 2D/3D',
+        contextualItems: [
+          {
+            id: 'vw-all',
+            label: 'Tất cả 30 môi trường',
+            active: worldEnvScope === 'all',
+            onClick: () => setWorldEnvScope('all'),
+          },
+          {
+            id: 'vw-level',
+            label: `Theo cấp độ ${levelMeta.shortName}`,
+            active: worldEnvScope === 'level',
+            onClick: () => setWorldEnvScope('level'),
+          },
+          {
+            id: 'vw-3d',
+            label: 'Chế độ 3D tương tác',
+            active: worldRenderMode === '3d',
+            onClick: () => setWorldRenderMode('3d'),
+          },
+          {
+            id: 'vw-2d',
+            label: 'Chế độ 2D nhẹ',
+            active: worldRenderMode === '2d',
+            onClick: () => setWorldRenderMode('2d'),
+          },
+        ],
+      };
+    }
+
+    if (route === 'games') {
+      return {
+        contextualLabel: 'Bộ lọc Trò chơi',
+        contextualItems: [
+          {
+            id: 'g-all',
+            label: 'Tất cả 40 trò chơi',
+            active: gameCategoryFilter === 'all' && !gameLevelOnly,
+            onClick: () => {
+              setGameCategoryFilter('all');
+              setGameLevelOnly(false);
+            },
+          },
+          {
+            id: 'g-vocab',
+            label: 'Từ vựng',
+            active: gameCategoryFilter === 'vocabulary',
+            onClick: () => setGameCategoryFilter('vocabulary'),
+          },
+          {
+            id: 'g-speaking',
+            label: 'Luyện nói',
+            active: gameCategoryFilter === 'speaking',
+            onClick: () => setGameCategoryFilter('speaking'),
+          },
+          {
+            id: 'g-story',
+            label: 'Kể chuyện',
+            active: gameCategoryFilter === 'story',
+            onClick: () => setGameCategoryFilter('story'),
+          },
+          {
+            id: 'g-grammar',
+            label: 'Ngữ pháp',
+            active: gameCategoryFilter === 'grammar',
+            onClick: () => setGameCategoryFilter('grammar'),
+          },
+          {
+            id: 'g-classroom',
+            label: 'Tương tác lớp học',
+            active: gameCategoryFilter === 'classroom',
+            onClick: () => setGameCategoryFilter('classroom'),
+          },
+          {
+            id: 'g-exam',
+            label: 'Luyện thi',
+            active: gameCategoryFilter === 'exam-prep',
+            onClick: () => setGameCategoryFilter('exam-prep'),
+          },
+          {
+            id: 'g-level-only',
+            label: `Chỉ ${levelMeta.shortName}`,
+            active: gameLevelOnly,
+            highlight: gameLevelOnly,
+            onClick: () => setGameLevelOnly((v) => !v),
+          },
+        ],
+      };
+    }
+
+    if (route === 'exam-prep') {
+      return {
+        contextualLabel: 'Phần luyện thi',
+        contextualItems: [
+          {
+            id: 'ex-mock',
+            label: 'Cambridge Mock Test',
+            active: examTab === 'mock-test',
+            onClick: () => setExamTab('mock-test'),
+          },
+          {
+            id: 'ex-bank',
+            label: 'Ngân hàng câu hỏi',
+            active: examTab === 'bank',
+            onClick: () => setExamTab('bank'),
+          },
+          {
+            id: 'ex-gen',
+            label: 'Tạo & Trộn đề',
+            active: examTab === 'generator',
+            onClick: () => setExamTab('generator'),
+          },
+          {
+            id: 'ex-val',
+            label: 'Kiểm định học liệu',
+            active: examTab === 'validator',
+            onClick: () => setExamTab('validator'),
+          },
+        ],
+      };
+    }
+
+    if (route === 'teacher-tools') {
+      return {
+        contextualLabel: 'Nhóm công cụ GV',
+        contextualItems: [
+          {
+            id: 'tt-all',
+            label: 'Tổng quan (5 nhóm)',
+            active: teacherSection === 'overview' && teacherGroupFilter === 'all',
+            onClick: () => {
+              if (!canNavigateAway()) return;
+              setTeacherSection('overview');
+              setTeacherGroupFilter('all');
+            },
+          },
+          {
+            id: 'tt-authoring',
+            label: 'Soạn & Học liệu',
+            active:
+              teacherSection === 'editor' ||
+              teacherSection === 'assets' ||
+              (teacherSection === 'overview' && teacherGroupFilter === 'authoring'),
+            onClick: () => {
+              if (!canNavigateAway()) return;
+              setTeacherSection('overview');
+              setTeacherGroupFilter('authoring');
+            },
+          },
+          {
+            id: 'tt-presentation',
+            label: 'Trình chiếu thông minh',
+            active:
+              teacherSection === 'present' ||
+              teacherSection === 'smart-camera' ||
+              teacherSection === 'live-camera' ||
+              (teacherSection === 'overview' && teacherGroupFilter === 'presentation'),
+            onClick: () => {
+              if (!canNavigateAway()) return;
+              setTeacherSection('overview');
+              setTeacherGroupFilter('presentation');
+            },
+          },
+          {
+            id: 'tt-assessment',
+            label: 'Kiểm tra & Luyện thi',
+            active: teacherSection === 'overview' && teacherGroupFilter === 'assessment',
+            onClick: () => {
+              if (!canNavigateAway()) return;
+              setTeacherSection('overview');
+              setTeacherGroupFilter('assessment');
+            },
+          },
+          {
+            id: 'tt-scorm',
+            label: 'SCORM & LMS',
+            highlight: true,
+            active:
+              teacherSection === 'scorm' ||
+              (teacherSection === 'overview' && teacherGroupFilter === 'scorm-lms'),
+            onClick: () => {
+              if (!canNavigateAway()) return;
+              setTeacherSection('overview');
+              setTeacherGroupFilter('scorm-lms');
+            },
+          },
+          {
+            id: 'tt-data',
+            label: 'Quản lý dữ liệu',
+            active: teacherSection === 'overview' && teacherGroupFilter === 'data',
+            onClick: () => {
+              if (!canNavigateAway()) return;
+              setTeacherSection('overview');
+              setTeacherGroupFilter('data');
+            },
+          },
+        ],
+      };
+    }
+
+    if (route === 'classroom') {
+      return {
+        contextualLabel: 'Quản lý lớp & Báo cáo',
+        contextualItems: [
+          {
+            id: 'cl-roster',
+            label: 'Danh sách lớp',
+            active: classroomTab === 'roster',
+            onClick: () => setClassroomTab('roster'),
+          },
+          {
+            id: 'cl-assign',
+            label: 'Giao bài học',
+            active: classroomTab === 'assignments',
+            onClick: () => setClassroomTab('assignments'),
+          },
+          {
+            id: 'cl-assess',
+            label: 'Chấm Speaking Rubric',
+            active: classroomTab === 'assessment',
+            onClick: () => setClassroomTab('assessment'),
+          },
+          {
+            id: 'cl-rec',
+            label: 'Bản ghi âm luyện nói',
+            active: classroomTab === 'recordings',
+            onClick: () => setClassroomTab('recordings'),
+          },
+          {
+            id: 'cl-cam',
+            label: 'Smart Camera chữa bài',
+            active: classroomTab === 'smart-camera',
+            onClick: () => setClassroomTab('smart-camera'),
+          },
+        ],
+      };
+    }
+
+    return { contextualItems: [] };
+  }, [
+    route,
+    levelMeta,
+    activeSkill,
+    handleSelectSkillTab,
+    worldEnvScope,
+    worldRenderMode,
+    gameCategoryFilter,
+    gameLevelOnly,
+    examTab,
+    teacherSection,
+    teacherGroupFilter,
+    classroomTab,
+    canNavigateAway,
+  ]);
+
+  // Build Breadcrumbs dynamically
+  const breadcrumbs = useMemo<BreadcrumbSegment[]>(() => {
+    const items: BreadcrumbSegment[] = [
+      {
+        label: 'Trang chủ',
+        onClick: route === 'home' ? undefined : () => handleNavigateRoute('home'),
+      },
+      {
+        label: `${levelMeta.shortName} – ${levelMeta.cefr}`,
+      },
+    ];
+
+    if (route !== 'home') {
+      items.push({
+        label: ROUTE_LABELS[route],
+        onClick:
+          activeUnit || activeYLELesson || activeSpeakingSet || teacherSection !== 'overview'
+            ? () => handleNavigateRoute(route)
+            : undefined,
+      });
+    }
+
+    if (route === 'learning') {
+      if (activeUnit) {
+        items.push({ label: `${activeUnit.code}: ${activeUnit.title}` });
+      } else if (activeYLELesson) {
+        items.push({ label: `${activeYLELesson.code}: ${activeYLELesson.title}` });
+      } else if (activeSpeakingSet) {
+        items.push({ label: `${activeSpeakingSet.code}: ${activeSpeakingSet.title}` });
+      } else if (learningSubView === 'speaking') {
+        items.push({ label: 'Thư viện Speaking' });
+      } else {
+        items.push({ label: '30 Chủ đề Cambridge' });
+      }
+    }
+
+    if (route === 'teacher-tools' && teacherSection !== 'overview') {
+      const sectionLabels: Record<Exclude<TeacherToolSection, 'overview'>, string> = {
+        editor: 'Soạn & Chỉnh sửa bài',
+        assets: 'Hình ảnh & Âm thanh',
+        present: 'Presentation Studio',
+        'smart-camera': 'Smart Camera',
+        'live-camera': 'Live Camera',
+        scorm: 'SCORM 1.2 / 2004 & LMS',
+        guide: 'Hướng dẫn sử dụng',
+      };
+      items.push({ label: sectionLabels[teacherSection] });
+    }
+
+    return items;
+  }, [
+    route,
+    levelMeta,
+    activeUnit,
+    activeYLELesson,
+    activeSpeakingSet,
+    learningSubView,
+    teacherSection,
+    handleNavigateRoute,
+  ]);
 
   // --- EARLY FULLSCREEN ROUTES (all hooks already called above!) ---
   if (remoteMode) {
@@ -664,278 +1064,33 @@ const CambridgeAppShell: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      {/* ==================== MANDATORY 3-TIER STICKY HEADER ==================== */}
-      <header className="sticky top-0 z-40 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md shadow-xs">
-        {/* TIER 1: Brand + Main Navigation + 3-Role Switcher + Theme/Offline */}
-        <div className="mx-auto max-w-[1440px] px-3 sm:px-5">
-          <div className="flex h-16 items-center justify-between gap-3">
-            {/* Brand Logo */}
-            <button
-              type="button"
-              onClick={() => {
-                setRoute('home');
-                setActiveUnit(null);
-                setActiveYLELesson(null);
-                setActiveSpeakingSet(null);
-              }}
-              className="flex items-center gap-2.5 text-left shrink-0 focus:outline-none"
-            >
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#162C53] to-indigo-700 text-white shadow-sm">
-                <GraduationCap className="h-6 w-6" />
-              </div>
-              <div className="leading-tight">
-                <span className="block text-base sm:text-lg font-extrabold tracking-tight text-[#162C53] dark:text-white">
-                  ENGLISH SMART
-                </span>
-                <span className="block text-[11px] font-bold text-indigo-600 dark:text-indigo-400">
-                  Cambridge English · Pre A1 → C1
-                </span>
-              </div>
-            </button>
-
-            {/* Desktop Main Nav (8 items) */}
-            <nav className="hidden xl:flex items-center gap-1" aria-label="Điều hướng chính">
-              {MAIN_NAV_ITEMS.map((item) => {
-                const Icon = item.icon;
-                const active = route === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setRoute(item.id);
-                      if (item.id === 'learning') {
-                        setActiveUnit(null);
-                        setActiveYLELesson(null);
-                        setActiveSpeakingSet(null);
-                      }
-                    }}
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-bold transition ${
-                      active
-                        ? 'bg-[#162C53] text-white dark:bg-indigo-600'
-                        : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
-
-            {/* Right Controls: 3 Roles (NO Guest) + Offline PWA + Theme + Mobile Menu */}
-            <div className="flex items-center gap-2 shrink-0">
-              {/* 3-Role Switcher */}
-              <div
-                className="hidden md:inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 p-0.5"
-                role="group"
-                aria-label="Chọn vai trò"
-              >
-                {(['teacher', 'student', 'parent'] as UserRole[]).map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => void updateSettings({ role: r })}
-                    className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
-                      settings.role === r
-                        ? 'bg-white dark:bg-slate-700 text-[#162C53] dark:text-white shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    {ROLE_LABELS[r]}
-                  </button>
-                ))}
-              </div>
-
-              {/* Offline / PWA button */}
-              <button
-                type="button"
-                onClick={() => {
-                  setPwaModalTab('install');
-                  setPwaModalOpen(true);
-                }}
-                className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2 text-xs font-bold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100"
-                title="Cài ứng dụng dùng Offline"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span className="hidden 2xl:inline">Cài ứng dụng dùng Offline</span>
-                <span className="2xl:hidden">Offline</span>
-              </button>
-
-              {/* Dark/Light toggle */}
-              <button
-                type="button"
-                onClick={toggleTheme}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100"
-                title={theme === 'dark' ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
-                aria-label="Đổi giao diện sáng tối"
-              >
-                {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-              </button>
-
-              {/* Mobile drawer toggle */}
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen((v) => !v)}
-                className="xl:hidden inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200"
-                aria-label="Mở menu"
-              >
-                {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-              </button>
-            </div>
-          </div>
-
-          {/* Mobile Menu Drawer */}
-          {mobileMenuOpen && (
-            <div className="xl:hidden border-t border-slate-200 dark:border-slate-800 py-3 space-y-3">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {MAIN_NAV_ITEMS.map((item) => {
-                  const Icon = item.icon;
-                  const active = route === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setRoute(item.id);
-                        setMobileMenuOpen(false);
-                      }}
-                      className={`flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-bold ${
-                        active
-                          ? 'bg-[#162C53] text-white dark:bg-indigo-600'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200'
-                      }`}
-                    >
-                      <Icon className="h-4 w-4 shrink-0" />
-                      <span>{item.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-bold text-slate-500">Vai trò:</span>
-                  {(['teacher', 'student', 'parent'] as UserRole[]).map((r) => (
-                    <button
-                      key={r}
-                      type="button"
-                      onClick={() => void updateSettings({ role: r })}
-                      className={`rounded-lg px-2.5 py-1.5 text-xs font-bold ${
-                        settings.role === r
-                          ? 'bg-indigo-600 text-white'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                      }`}
-                    >
-                      {ROLE_LABELS[r]}
-                    </button>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPwaModalTab('install');
-                    setPwaModalOpen(true);
-                    setMobileMenuOpen(false);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white"
-                >
-                  <Download className="h-3.5 w-3.5" /> Cài ứng dụng dùng Offline
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* TIER 2: Direct 7-Level Cambridge Selector Bar (No dropdown on desktop, scroll on mobile) */}
-        <div className="border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/80">
-          <div className="mx-auto max-w-[1440px] px-3 sm:px-5 py-2 flex items-center justify-between gap-3 overflow-x-auto">
-            <div
-              className="flex items-center gap-1.5 shrink-0"
-              role="tablist"
-              aria-label="Chọn 7 cấp độ Cambridge"
-            >
-              <span className="hidden md:inline text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400 mr-1">
-                Cấp độ Cambridge:
-              </span>
-              {CAMBRIDGE_LEVELS_ORDER.map((lv) => {
-                const meta = LEVEL_META[lv];
-                const isActive = level === lv;
-                return (
-                  <button
-                    key={lv}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    onClick={() => setLevel(lv)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-sm font-extrabold transition whitespace-nowrap ${
-                      isActive
-                        ? 'bg-[#162C53] text-white dark:bg-indigo-600 shadow-xs'
-                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:border-indigo-400'
-                    }`}
-                  >
-                    <span>{meta.shortName}</span>
-                    <span
-                      className={`text-[11px] font-bold ${
-                        isActive ? 'text-indigo-200' : 'text-slate-500 dark:text-slate-400'
-                      }`}
-                    >
-                      {meta.cefr}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              {level !== 'pet' && (
-                <button
-                  type="button"
-                  onClick={resetToDefaultPET}
-                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/50 px-2.5 py-1 text-xs font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 whitespace-nowrap"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" /> Khôi phục mặc định PET – B1
-                </button>
-              )}
-              {!pwa.isOnline && (
-                <span className="inline-flex items-center gap-1 rounded-lg bg-amber-100 dark:bg-amber-950 px-2.5 py-1 text-xs font-bold text-amber-800 dark:text-amber-300 whitespace-nowrap">
-                  <WifiOff className="h-3.5 w-3.5" /> Đang chạy Offline
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* TIER 3: Dynamic Skills Bar adapted to selected Cambridge Level */}
-        <div className="border-t border-slate-200/70 dark:border-slate-800 bg-white dark:bg-slate-950/90">
-          <div className="mx-auto max-w-[1440px] px-3 sm:px-5 py-1.5 flex items-center gap-1.5 overflow-x-auto">
-            {levelMeta.skillTabs.map((skillTab) => {
-              const isSelected =
-                (skillTab.id === 'practice' && route === 'virtual-world') ||
-                (skillTab.id === 'mock-test' && route === 'exam-prep') ||
-                (route === 'learning' && activeSkill === skillTab.id);
-              return (
-                <button
-                  key={skillTab.id}
-                  type="button"
-                  onClick={() => handleSelectSkillTab(skillTab.id)}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-bold whitespace-nowrap transition ${
-                    isSelected
-                      ? 'bg-indigo-600 text-white'
-                      : skillTab.id === 'use-of-english'
-                        ? 'bg-violet-50 dark:bg-violet-950/50 text-violet-800 dark:text-violet-300 hover:bg-violet-100'
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  {skillTab.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </header>
+      {/* ==================== UNIFIED APP HEADER & CONTEXTUAL NAVIGATION ==================== */}
+      <AppHeader
+        route={route}
+        level={level}
+        role={settings.role}
+        theme={theme}
+        isOnline={pwa.isOnline}
+        collapsed={headerCollapsed}
+        onToggleCollapse={() => setHeaderCollapsed((v) => !v)}
+        onNavigateRoute={handleNavigateRoute}
+        onSelectLevel={(lv) => {
+          setLevel(lv);
+        }}
+        onResetDefaultPET={resetToDefaultPET}
+        onSelectRole={(r) => void updateSettings({ role: r })}
+        onToggleTheme={toggleTheme}
+        onOpenOfflineModal={() => {
+          setPwaModalTab('install');
+          setPwaModalOpen(true);
+        }}
+        contextualLabel={contextualLabel}
+        contextualItems={contextualItems}
+        breadcrumbs={breadcrumbs}
+      />
 
       {/* ==================== MAIN CONTENT WORKSPACE ==================== */}
-      <main className="mx-auto w-full max-w-[1440px] flex-1 px-3 sm:px-5 py-6">
+      <main className="mx-auto w-full max-w-[1440px] flex-1 px-3 sm:px-5 py-6 min-w-0">
         {/* ==================== ROUTE: HOME ==================== */}
         {route === 'home' && (
           <div className="space-y-8">
@@ -944,7 +1099,7 @@ const CambridgeAppShell: React.FC = () => {
               <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
                 <div className="lg:col-span-7 p-6 sm:p-8 lg:p-10 flex flex-col justify-between gap-6">
                   <div className="space-y-3">
-                    <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-amber-300">
+                    <p className="text-[15px] font-bold text-amber-300">
                       Cambridge English Learning &amp; Practice · Vai trò: {ROLE_LABELS[settings.role]}
                     </p>
                     <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-extrabold tracking-tight leading-[1.15]">
@@ -953,7 +1108,7 @@ const CambridgeAppShell: React.FC = () => {
                     <p className="text-base sm:text-lg text-slate-200 leading-relaxed max-w-2xl">
                       {levelMeta.learningGoalVi}
                     </p>
-                    <p className="text-sm text-indigo-200 font-medium">
+                    <p className="text-[15px] text-indigo-200 font-medium">
                       {levelMeta.cefr} · {levelMeta.durationRange} · {levelMeta.examOverviewVi}
                     </p>
                   </div>
@@ -963,11 +1118,11 @@ const CambridgeAppShell: React.FC = () => {
                       type="button"
                       onClick={() => {
                         setLearningSubView('units');
-                        setRoute('learning');
+                        handleNavigateRoute('learning');
                       }}
-                      className="inline-flex items-center gap-2 rounded-xl bg-amber-400 px-5 py-3 text-base font-extrabold text-slate-950 hover:bg-amber-300 transition shadow-sm"
+                      className="inline-flex items-center gap-2 min-h-[44px] rounded-[10px] bg-amber-400 px-5 text-[15px] font-extrabold text-slate-950 hover:bg-amber-300 transition shadow-sm whitespace-nowrap"
                     >
-                      <BookOpen className="h-5 w-5" /> Học Chủ đề {levelMeta.shortName} ({unitsForLevel.length})
+                      <BookOpen className="h-5 w-5 shrink-0" /> Học Chủ đề {levelMeta.shortName} ({unitsForLevel.length})
                     </button>
                     <button
                       type="button"
@@ -975,23 +1130,23 @@ const CambridgeAppShell: React.FC = () => {
                         setLearningSubView('speaking');
                         setRoute('learning');
                       }}
-                      className="inline-flex items-center gap-2 rounded-xl bg-white/15 border border-white/25 px-5 py-3 text-base font-bold text-white hover:bg-white/25 transition"
+                      className="inline-flex items-center gap-2 min-h-[44px] rounded-[10px] bg-white/15 border border-white/25 px-5 text-[15px] font-bold text-white hover:bg-white/25 transition whitespace-nowrap"
                     >
-                      <Mic className="h-5 w-5" /> Luyện Speaking ({speakingTotalForLevel} bộ)
+                      <Mic className="h-5 w-5 shrink-0" /> Luyện Speaking ({speakingTotalForLevel} bộ)
                     </button>
                     <button
                       type="button"
-                      onClick={() => setRoute('virtual-world')}
-                      className="inline-flex items-center gap-2 rounded-xl bg-white/10 border border-white/20 px-4 py-3 text-sm font-bold text-white hover:bg-white/20 transition"
+                      onClick={() => handleNavigateRoute('virtual-world')}
+                      className="inline-flex items-center gap-2 min-h-[44px] rounded-[10px] bg-white/10 border border-white/20 px-4 text-[15px] font-bold text-white hover:bg-white/20 transition whitespace-nowrap"
                     >
-                      <Box className="h-4 w-4" /> Thực hành 2D/3D
+                      <Box className="h-[18px] w-[18px] shrink-0" /> Lab 2D/3D
                     </button>
                     <button
                       type="button"
-                      onClick={() => setRoute('exam-prep')}
-                      className="inline-flex items-center gap-2 rounded-xl bg-white/10 border border-white/20 px-4 py-3 text-sm font-bold text-white hover:bg-white/20 transition"
+                      onClick={() => handleNavigateRoute('exam-prep')}
+                      className="inline-flex items-center gap-2 min-h-[44px] rounded-[10px] bg-white/10 border border-white/20 px-4 text-[15px] font-bold text-white hover:bg-white/20 transition whitespace-nowrap"
                     >
-                      <ClipboardCheck className="h-4 w-4" /> Thi thử {levelMeta.shortName}
+                      <ClipboardCheck className="h-[18px] w-[18px] shrink-0" /> Thi thử {levelMeta.shortName}
                     </button>
                   </div>
                 </div>
@@ -1003,7 +1158,7 @@ const CambridgeAppShell: React.FC = () => {
                     className="h-full w-full object-cover"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#162C53]/85 via-transparent to-transparent lg:bg-gradient-to-r lg:from-[#162C53] lg:via-[#162C53]/20 lg:to-transparent" />
-                  <div className="absolute bottom-4 left-4 right-4 rounded-xl bg-slate-950/75 px-4 py-3 text-xs text-slate-100 border border-white/15">
+                  <div className="absolute bottom-4 left-4 right-4 rounded-xl bg-slate-950/80 px-4 py-3 text-[14px] text-slate-100 border border-white/15">
                     <span className="font-bold text-amber-300">Lưu ý thang điểm: </span>
                     {levelMeta.scoringNoteVi}
                   </div>
@@ -1014,15 +1169,15 @@ const CambridgeAppShell: React.FC = () => {
             {/* Resume recent lesson */}
             {progress.recentLessonId && progress.recentLessonTitle && (
               <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/70 dark:bg-indigo-950/30 px-5 py-4">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-[10px] bg-indigo-600 text-white shrink-0">
                     <Play className="h-5 w-5" />
                   </div>
-                  <div>
-                    <p className="text-xs font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
-                      Tiếp tục bài học gần nhất · {LEVEL_META[progress.recentLevel].shortName}
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-indigo-700 dark:text-indigo-300">
+                      Tiếp tục bài học gần nhất · {LEVEL_META[progress.recentLevel].shortName} – {LEVEL_META[progress.recentLevel].cefr}
                     </p>
-                    <p className="text-base font-extrabold text-slate-900 dark:text-white">
+                    <p className="text-base font-extrabold text-slate-900 dark:text-white truncate">
                       {progress.recentLessonTitle}
                     </p>
                   </div>
@@ -1030,9 +1185,9 @@ const CambridgeAppShell: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleResumeRecent}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700"
+                  className="inline-flex items-center gap-1.5 min-h-[42px] rounded-[10px] bg-indigo-600 px-4 text-[15px] font-bold text-white hover:bg-indigo-700 whitespace-nowrap shrink-0"
                 >
-                  Tiếp tục học <ArrowRight className="h-4 w-4" />
+                  Tiếp tục học <ArrowRight className="h-[18px] w-[18px]" />
                 </button>
               </div>
             )}
@@ -1043,21 +1198,21 @@ const CambridgeAppShell: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setLearningSubView('units');
-                  setRoute('learning');
+                  handleNavigateRoute('learning');
                 }}
                 className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 text-left hover:border-indigo-400 transition shadow-xs"
               >
                 <div className="flex items-center justify-between">
                   <BookOpen className="h-6 w-6 text-indigo-600" />
-                  <span className="text-xs font-bold text-slate-500">
+                  <span className="text-sm font-semibold text-slate-500">
                     {CAMBRIDGE_THEMATIC_UNITS.length} đơn vị · 7 cấp độ
                   </span>
                 </div>
                 <p className="mt-3 text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
                   30 Chủ đề
                 </p>
-                <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Đủ kỹ năng {levelMeta.hasUseOfEnglish ? '(gồm Use of English)' : '4 kỹ năng'} · Đã hoàn thành {progress.completedLessonIds.length}
+                <p className="text-[15px] text-slate-600 dark:text-slate-400">
+                  {levelMeta.hasUseOfEnglish ? 'Đủ kỹ năng + Use of English' : 'Đủ 4 kỹ năng'} · Đã xong {progress.completedLessonIds.length}
                 </p>
               </button>
 
@@ -1071,51 +1226,51 @@ const CambridgeAppShell: React.FC = () => {
               >
                 <div className="flex items-center justify-between">
                   <Mic className="h-6 w-6 text-orange-600" />
-                  <span className="text-xs font-bold text-slate-500">144 YLE + 168 KET–CAE</span>
+                  <span className="text-sm font-semibold text-slate-500">144 YLE + 168 KET–CAE</span>
                 </div>
                 <p className="mt-3 text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
                   {allLessons.length + CAMBRIDGE_SPEAKING_SETS.length} Bộ Speaking
                 </p>
-                <p className="text-sm text-slate-600 dark:text-slate-400">
+                <p className="text-[15px] text-slate-600 dark:text-slate-400">
                   Đúng số Part Cambridge ({levelMeta.shortName}: {levelMeta.speakingPartsCount} Parts)
                 </p>
               </button>
 
               <button
                 type="button"
-                onClick={() => setRoute('virtual-world')}
+                onClick={() => handleNavigateRoute('virtual-world')}
                 className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 text-left hover:border-indigo-400 transition shadow-xs"
               >
                 <div className="flex items-center justify-between">
                   <Box className="h-6 w-6 text-teal-600" />
-                  <span className="text-xs font-bold text-slate-500">
+                  <span className="text-sm font-semibold text-slate-500">
                     {progress.completedWorldEnvIds.length}/{VIRTUAL_WORLD_ENVS.length} đã khám phá
                   </span>
                 </div>
                 <p className="mt-3 text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
                   30 Môi trường 2D/3D
                 </p>
-                <p className="text-sm text-slate-600 dark:text-slate-400">
+                <p className="text-[15px] text-slate-600 dark:text-slate-400">
                   Nhân vật 3D có cử động, tương tác vật thể &amp; hội thoại thực tế
                 </p>
               </button>
 
               <button
                 type="button"
-                onClick={() => setRoute('games')}
+                onClick={() => handleNavigateRoute('games')}
                 className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 text-left hover:border-indigo-400 transition shadow-xs"
               >
                 <div className="flex items-center justify-between">
                   <Gamepad2 className="h-6 w-6 text-rose-600" />
-                  <span className="text-xs font-bold text-slate-500">
+                  <span className="text-sm font-semibold text-slate-500">
                     {progress.completedGameIds.length}/{GAMES_CATALOG.length} đã chơi
                   </span>
                 </div>
                 <p className="mt-3 text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
                   40 Trò chơi &amp; Thi thử
                 </p>
-                <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Trò chơi lớp học, Ngân hàng đề, Trộn đề giữ nhóm &amp; Xuất Word/PDF
+                <p className="text-[15px] text-slate-600 dark:text-slate-400">
+                  Trò chơi lớp học, Ngân hàng đề, SCORM &amp; Xuất Word/PDF
                 </p>
               </button>
             </section>
@@ -1127,19 +1282,20 @@ const CambridgeAppShell: React.FC = () => {
                   <h2 className="text-2xl font-extrabold text-slate-900 dark:text-white">
                     Chủ đề nổi bật – {levelMeta.fullName}
                   </h2>
-                  <p className="text-sm text-slate-600 dark:text-slate-400">
-                    Chọn nhanh bài học để luyện Từ vựng, Ngữ pháp, Nghe – Nói – Đọc – Viết{levelMeta.hasUseOfEnglish ? ' và Use of English' : ''}.
+                  <p className="text-[15px] text-slate-600 dark:text-slate-400">
+                    Chọn nhanh bài học để luyện Từ vựng, Ngữ pháp, Nghe – Nói – Đọc – Viết
+                    {levelMeta.hasUseOfEnglish ? ' và Use of English' : ''}.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => {
                     setLearningSubView('units');
-                    setRoute('learning');
+                    handleNavigateRoute('learning');
                   }}
-                  className="inline-flex items-center gap-1.5 text-sm font-extrabold text-indigo-600 dark:text-indigo-400 hover:underline"
+                  className="inline-flex items-center gap-1.5 text-[15px] font-extrabold text-indigo-600 dark:text-indigo-400 hover:underline whitespace-nowrap"
                 >
-                  Xem tất cả chủ đề ({unitsForLevel.length}) <ArrowRight className="h-4 w-4" />
+                  Xem tất cả chủ đề ({unitsForLevel.length}) <ArrowRight className="h-[18px] w-[18px]" />
                 </button>
               </div>
 
@@ -1153,7 +1309,7 @@ const CambridgeAppShell: React.FC = () => {
                       code={unit.code}
                       title={unit.title}
                       subtitle={unit.titleVi}
-                      gradeLabel={`${levelMeta.shortName} (${levelMeta.cefr})`}
+                      gradeLabel={`${levelMeta.shortName} – ${levelMeta.cefr}`}
                       unitLabel={`Chủ đề ${unit.topicIndex}`}
                       skillLabel={levelMeta.hasUseOfEnglish ? '4 kỹ năng + UoE' : '4 kỹ năng'}
                       durationMinutes={unit.durationMinutes}
@@ -1171,10 +1327,10 @@ const CambridgeAppShell: React.FC = () => {
             <section className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-xs">
               <div>
                 <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">
-                  Lộ trình 7 cấp độ Cambridge English (Pre A1 → C1)
+                  Lộ trình 7 cấp độ Cambridge English (Pre A1 – C1)
                 </h2>
-                <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Bấm trực tiếp vào bất kỳ cấp độ nào để chuyển toàn bộ học liệu, trò chơi, 2D/3D và luyện thi sang cấp độ tương ứng.
+                <p className="text-[15px] text-slate-600 dark:text-slate-400">
+                  Bấm trực tiếp vào bất kỳ cấp độ nào để chuyển toàn bộ học liệu, trò chơi, Lab 2D/3D và luyện thi sang cấp độ tương ứng.
                 </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5">
@@ -1192,13 +1348,13 @@ const CambridgeAppShell: React.FC = () => {
                           : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/60 hover:border-indigo-300'
                       }`}
                     >
-                      <span className="text-xs font-extrabold uppercase text-indigo-600 dark:text-indigo-400">
+                      <span className="text-sm font-extrabold text-indigo-600 dark:text-indigo-400">
                         {m.cefr}
                       </span>
                       <p className="mt-1 text-base font-extrabold text-slate-900 dark:text-white">
                         {m.shortName}
                       </p>
-                      <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+                      <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
                         Speaking {m.speakingPartsCount} Parts
                       </p>
                     </button>
@@ -1223,7 +1379,7 @@ const CambridgeAppShell: React.FC = () => {
                   onBack={() => setActiveUnit(null)}
                   onOpenVirtualWorld={(envId) => {
                     if (envId) setActiveWorldEnvId(envId);
-                    setRoute('virtual-world');
+                    handleNavigateRoute('virtual-world');
                   }}
                 />
               </Suspense>
@@ -1249,35 +1405,35 @@ const CambridgeAppShell: React.FC = () => {
                 {/* Learning Hub Header & Sub-view Toggle */}
                 <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
                   <div>
-                    <p className="text-xs font-extrabold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                    <p className="text-sm font-bold text-indigo-600 dark:text-indigo-400">
                       {levelMeta.cefr} · {levelMeta.durationRange}
                     </p>
                     <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">
                       Trung tâm Học tập – {levelMeta.fullName}
                     </h1>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2.5">
                     <button
                       type="button"
                       onClick={() => setLearningSubView('units')}
-                      className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-extrabold transition ${
+                      className={`inline-flex items-center gap-2 min-h-[42px] rounded-[10px] px-4 text-[15px] font-extrabold whitespace-nowrap transition ${
                         learningSubView === 'units'
                           ? 'bg-[#162C53] text-white dark:bg-indigo-600'
                           : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200'
                       }`}
                     >
-                      <Layers className="h-4 w-4" /> Chủ đề Cambridge ({unitsForLevel.length})
+                      <Layers className="h-[18px] w-[18px]" /> Chủ đề Cambridge ({unitsForLevel.length})
                     </button>
                     <button
                       type="button"
                       onClick={() => setLearningSubView('speaking')}
-                      className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-extrabold transition ${
+                      className={`inline-flex items-center gap-2 min-h-[42px] rounded-[10px] px-4 text-[15px] font-extrabold whitespace-nowrap transition ${
                         learningSubView === 'speaking'
                           ? 'bg-[#162C53] text-white dark:bg-indigo-600'
                           : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200'
                       }`}
                     >
-                      <Mic className="h-4 w-4" /> Thư viện Speaking ({speakingTotalForLevel})
+                      <Mic className="h-[18px] w-[18px]" /> Thư viện Speaking ({speakingTotalForLevel})
                     </button>
                   </div>
                 </div>
@@ -1285,13 +1441,13 @@ const CambridgeAppShell: React.FC = () => {
                 {/* Search & Topic / Part Filters */}
                 <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
                   <div className="relative flex-1 min-w-[220px]">
-                    <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <Search className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-slate-400" />
                     <input
                       type="text"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Tìm theo mã bài, tên chủ đề, kỹ năng..."
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pl-10 pr-4 py-2 text-sm text-slate-900 dark:text-white focus:border-indigo-500 focus:outline-none"
+                      className="w-full min-h-[42px] rounded-[10px] border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pl-10 pr-4 text-[15px] text-slate-900 dark:text-white focus:border-indigo-500 focus:outline-none"
                     />
                   </div>
 
@@ -1299,7 +1455,7 @@ const CambridgeAppShell: React.FC = () => {
                     <select
                       value={topicFilter}
                       onChange={(e) => setTopicFilter(e.target.value)}
-                      className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm font-semibold text-slate-800 dark:text-slate-100"
+                      className="min-h-[42px] rounded-[10px] border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 text-[15px] font-semibold text-slate-800 dark:text-slate-100"
                     >
                       <option value="all">Tất cả 30 chủ đề</option>
                       {CAMBRIDGE_30_TOPICS.map((t) => (
@@ -1309,11 +1465,11 @@ const CambridgeAppShell: React.FC = () => {
                       ))}
                     </select>
                   ) : (
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => setSpeakingPartFilter('all')}
-                        className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
+                        className={`min-h-[40px] rounded-[10px] px-3.5 text-[15px] font-bold whitespace-nowrap ${
                           speakingPartFilter === 'all'
                             ? 'bg-indigo-600 text-white'
                             : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
@@ -1328,7 +1484,7 @@ const CambridgeAppShell: React.FC = () => {
                             key={p}
                             type="button"
                             onClick={() => setSpeakingPartFilter(p)}
-                            className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
+                            className={`min-h-[40px] rounded-[10px] px-3.5 text-[15px] font-bold whitespace-nowrap ${
                               speakingPartFilter === p
                                 ? 'bg-indigo-600 text-white'
                                 : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
@@ -1344,9 +1500,9 @@ const CambridgeAppShell: React.FC = () => {
                     <button
                       type="button"
                       onClick={clearAllFilters}
-                      className="inline-flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-2 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-200"
+                      className="inline-flex items-center gap-1.5 min-h-[40px] rounded-[10px] bg-slate-100 dark:bg-slate-800 px-3.5 text-[15px] font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-200 whitespace-nowrap"
                     >
-                      <X className="h-3.5 w-3.5" /> Xóa lọc
+                      <X className="h-[18px] w-[18px]" /> Xóa lọc
                     </button>
                   )}
                 </div>
@@ -1361,7 +1517,7 @@ const CambridgeAppShell: React.FC = () => {
                         code={unit.code}
                         title={unit.title}
                         subtitle={unit.titleVi}
-                        gradeLabel={`${levelMeta.shortName} (${levelMeta.cefr})`}
+                        gradeLabel={`${levelMeta.shortName} – ${levelMeta.cefr}`}
                         unitLabel={`Chủ đề ${unit.topicIndex}`}
                         skillLabel={levelMeta.hasUseOfEnglish ? '4 kỹ năng + UoE' : '4 kỹ năng'}
                         durationMinutes={unit.durationMinutes}
@@ -1378,7 +1534,6 @@ const CambridgeAppShell: React.FC = () => {
                 {/* Sub-view B: Cambridge Speaking Library */}
                 {learningSubView === 'speaking' && (
                   <div className="space-y-6">
-                    {/* KET / PET / FCE / CAE Official Speaking Sets */}
                     {!isYLE && higherSpeakingSetsForLevel.length > 0 && (
                       <div className="space-y-3">
                         <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
@@ -1393,7 +1548,7 @@ const CambridgeAppShell: React.FC = () => {
                               code={sp.code}
                               title={sp.title}
                               subtitle={`${sp.partName} · ${sp.titleVi}`}
-                              gradeLabel={`${levelMeta.shortName} (${levelMeta.cefr})`}
+                              gradeLabel={`${levelMeta.shortName} – ${levelMeta.cefr}`}
                               unitLabel={`Part ${sp.part}`}
                               skillLabel="Speaking"
                               durationMinutes={sp.durationMinutes}
@@ -1411,7 +1566,6 @@ const CambridgeAppShell: React.FC = () => {
                       </div>
                     )}
 
-                    {/* YLE 144 Interactive Lessons + Any Teacher-Created Lessons for Current Level */}
                     {yleLessonsForLevel.length > 0 && (
                       <div className="space-y-3">
                         <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
@@ -1427,7 +1581,7 @@ const CambridgeAppShell: React.FC = () => {
                               code={lesson.code}
                               title={lesson.title}
                               subtitle={lesson.titleVi}
-                              gradeLabel={`${levelMeta.shortName} (${levelMeta.cefr})`}
+                              gradeLabel={`${levelMeta.shortName} – ${levelMeta.cefr}`}
                               unitLabel={`Part ${lesson.part}`}
                               skillLabel={lesson.isCustom ? 'Bài giáo viên tạo' : 'Speaking 8 bước'}
                               durationMinutes={lesson.durationMinutes}
@@ -1456,13 +1610,15 @@ const CambridgeAppShell: React.FC = () => {
           </div>
         )}
 
-        {/* ==================== ROUTE: VIRTUAL WORLD 2D/3D ==================== */}
+        {/* ==================== ROUTE: LAB 2D/3D (VIRTUAL WORLD) ==================== */}
         {route === 'virtual-world' && (
           <Suspense fallback={<SuspenseFallback />}>
             <VirtualWorldStudio
               initialEnvId={activeWorldEnvId}
               ttsAccent={settings.ttsAccent}
               ttsRate={settings.ttsRate}
+              externalEnvScope={worldEnvScope}
+              externalRenderMode={worldRenderMode}
             />
           </Suspense>
         )}
@@ -1470,7 +1626,11 @@ const CambridgeAppShell: React.FC = () => {
         {/* ==================== ROUTE: 40 GAMES ==================== */}
         {route === 'games' && (
           <Suspense fallback={<SuspenseFallback />}>
-            <GamesHub allLessons={allLessons} />
+            <GamesHub
+              allLessons={allLessons}
+              externalCategoryFilter={gameCategoryFilter}
+              externalLevelOnly={gameLevelOnly}
+            />
           </Suspense>
         )}
 
@@ -1479,217 +1639,50 @@ const CambridgeAppShell: React.FC = () => {
           <Suspense fallback={<SuspenseFallback />}>
             <AssessmentCenter
               allCambridgeLessons={allLessons}
+              externalTab={examTab}
+              onTabChange={setExamTab}
               onOpenLessonEditor={(l) => openEditorForLesson(l)}
             />
           </Suspense>
         )}
 
-        {/* ==================== ROUTE: TEACHER TOOLS ==================== */}
+        {/* ==================== ROUTE: TEACHER TOOLS HUB (5 ORGANIZED GROUPS + SCORM/LMS) ==================== */}
         {route === 'teacher-tools' && (
-          <div className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
-              <div>
-                <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">
-                  Công cụ Giáo viên Cambridge
-                </h1>
-                <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Soạn bài 7 cấp độ, quản lý kho ảnh học liệu 16:9, trình chiếu lớp học &amp; điều khiển từ xa.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {(
-                  [
-                    ['editor', 'Soạn bài (7 cấp độ)', Edit3],
-                    ['assets', 'Kho ảnh học liệu 16:9', Images],
-                    ['present', 'Trình chiếu 16:9', Presentation],
-                    ['remote', 'Điều khiển từ xa', Smartphone],
-                    ['guide', 'Hướng dẫn sử dụng', HelpCircle],
-                  ] as Array<[TeacherToolTab, string, React.ComponentType<{ className?: string }>]>
-                ).map(([id, label, Icon]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setTeacherTab(id)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-bold transition ${
-                      teacherTab === id
-                        ? 'bg-[#162C53] text-white dark:bg-indigo-600'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200'
-                    }`}
-                  >
-                    <Icon className="h-4 w-4" /> {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {teacherTab === 'editor' && (
-              <Suspense fallback={<SuspenseFallback />}>
-                <LessonEditor
-                  allLessons={allLessons}
-                  initialLesson={editorTargetLesson}
-                  onLessonsChanged={loadLocalDatabase}
-                  onPreviewLesson={(l) => openYLELesson(l)}
-                  onPresentLesson={(l) => openPresentation(l, 'speaking')}
-                />
-              </Suspense>
-            )}
-
-            {teacherTab === 'assets' && (
-              <div className="space-y-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
-                      Kho Hình ảnh Học liệu Cambridge chuẩn 16:9 ({filteredAssets.length} ảnh cho {levelMeta.shortName})
-                    </h2>
-                    <p className="text-sm text-slate-600 dark:text-slate-400">
-                      Tối ưu sắc nét cho màn chiếu lớp học, bảng tương tác và luyện thi Cambridge.
-                    </p>
-                  </div>
-                  <div className="relative w-64">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="text"
-                      value={assetSearch}
-                      onChange={(e) => setAssetSearch(e.target.value)}
-                      placeholder="Lọc theo chủ đề ảnh..."
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pl-9 pr-3 py-2 text-sm"
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                  {filteredAssets.map((asset) => (
-                    <div
-                      key={asset.id}
-                      className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60"
-                    >
-                      <div className="aspect-video overflow-hidden bg-slate-200 dark:bg-slate-800">
-                        <img
-                          src={asset.path}
-                          alt={asset.name}
-                          loading="lazy"
-                          className="h-full w-full object-cover"
-                        />
-                      </div>
-                      <div className="p-3 space-y-1">
-                        <p className="text-sm font-bold text-slate-900 dark:text-white line-clamp-1">
-                          {asset.name}
-                        </p>
-                        <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
-                          {asset.nameVi}
-                        </p>
-                        <p className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
-                          {asset.topic}
-                        </p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {teacherTab === 'present' && (
-              <div className="space-y-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">
-                      Chế độ Trình chiếu Lớp học 16:9
-                    </h2>
-                    <p className="text-sm text-slate-600 dark:text-slate-400">
-                      Chọn bài giảng để trình chiếu cỡ chữ lớn trên máy chiếu / TV, hỗ trợ bút vẽ, laser, đồng hồ, gọi học sinh và kết nối điện thoại từ xa.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => openPresentation(allLessons[0], 'speaking')}
-                    className="inline-flex items-center gap-2 rounded-xl bg-[#162C53] px-5 py-2.5 text-sm font-bold text-white hover:bg-slate-800"
-                  >
-                    <Presentation className="h-4 w-4" /> Mở nhanh Trình chiếu
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {allLessons.slice(0, 12).map((l) => (
-                    <div
-                      key={l.id}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 p-3.5"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-indigo-600 dark:text-indigo-400">
-                          {l.code} · {LEVEL_META[l.level].shortName}
-                        </p>
-                        <p className="truncate text-sm font-bold text-slate-900 dark:text-white">
-                          {l.title}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => openPresentation(l, 'speaking')}
-                        className="shrink-0 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700"
-                      >
-                        Trình chiếu
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {teacherTab === 'remote' && (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
-                  <div className="flex items-center gap-2.5">
-                    <Smartphone className="h-6 w-6 text-indigo-600" />
-                    <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
-                      Điều khiển bằng Điện thoại thật (2 thiết bị)
-                    </h2>
-                  </div>
-                  <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                    Mở <strong>Chế độ Trình chiếu 16:9</strong> trên máy tính lớp học → bấm{' '}
-                    <strong>Kết nối điện thoại</strong> để tạo mã QR &amp; mã phòng 6 số (dùng WebRTC + STUN mặc định hoặc SDP thủ công, không yêu cầu cấu hình biến môi trường bắt buộc).
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRemoteLaptopTest(false);
-                      setRemoteInitialRoom('');
-                      setRemoteMode(true);
-                    }}
-                    className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700"
-                  >
-                    <Smartphone className="h-4 w-4" /> Mở giao diện Điện thoại Điều khiển
-                  </button>
-                </div>
-
-                <div className="rounded-2xl border border-amber-200 dark:border-amber-900 bg-amber-50/60 dark:bg-amber-950/30 p-6 space-y-4">
-                  <div className="flex items-center gap-2.5">
-                    <ShieldCheck className="h-6 w-6 text-amber-700 dark:text-amber-400" />
-                    <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
-                      Chế độ Kiểm thử trên cùng Máy tính (Same-Device Laptop Test)
-                    </h2>
-                  </div>
-                  <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                    Dùng <code>BroadcastChannel</code> giữa 2 tab trên cùng trình duyệt máy tính để giáo viên thử bấm chuyển slide, khoanh vẽ và gọi học sinh ngay khi chưa cầm điện thoại. Lưu ý: chế độ này chỉ chạy cục bộ trên cùng 1 máy và <strong>không thay thế</strong> kiểm thử 2 thiết bị thật.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRemoteLaptopTest(true);
-                      setRemoteInitialRoom('LOCAL-TEST');
-                      setRemoteMode(true);
-                    }}
-                    className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-amber-700"
-                  >
-                    Mở tab Kiểm thử Cùng máy tính
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {teacherTab === 'guide' && (
-              <Suspense fallback={<SuspenseFallback />}>
-                <UserGuide />
-              </Suspense>
-            )}
-          </div>
+          <Suspense fallback={<SuspenseFallback />}>
+            <TeacherToolsHub
+              allLessons={allLessons}
+              initialSection={teacherSection}
+              activeGroupFilter={teacherGroupFilter}
+              editorTargetLesson={editorTargetLesson}
+              ttsAccent={settings.ttsAccent}
+              ttsRate={settings.ttsRate}
+              onChangeSection={(nextSection) => {
+                if (nextSection !== teacherSection && !canNavigateAway()) return;
+                setTeacherSection(nextSection);
+              }}
+              onSelectEditorLesson={setEditorTargetLesson}
+              onLessonsChanged={loadLocalDatabase}
+              onPreviewLesson={(l) => openYLELesson(l)}
+              onPresentLesson={(l, st) => openPresentation(l, st)}
+              onOpenRemote={(laptopTest) => {
+                setRemoteLaptopTest(laptopTest);
+                setRemoteInitialRoom(laptopTest ? 'LOCAL-TEST' : '');
+                setRemoteMode(true);
+              }}
+              onOpenExamTab={(tab) => {
+                setExamTab(tab);
+                setRoute('exam-prep');
+              }}
+              onOpenClassroomGrading={() => {
+                setClassroomTab('assessment');
+                setRoute('classroom');
+              }}
+              onOpenPwaModal={(tab) => {
+                setPwaModalTab(tab);
+                setPwaModalOpen(true);
+              }}
+            />
+          </Suspense>
         )}
 
         {/* ==================== ROUTE: CLASSROOM MANAGER ==================== */}
@@ -1698,6 +1691,8 @@ const CambridgeAppShell: React.FC = () => {
             <ClassroomManager
               role={settings.role}
               allLessons={allLessons}
+              externalTab={classroomTab}
+              onTabChange={setClassroomTab}
               onOpenLesson={(l) => openYLELesson(l)}
             />
           </Suspense>
@@ -1710,13 +1705,13 @@ const CambridgeAppShell: React.FC = () => {
               <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">
                 Cài đặt Hệ thống ENGLISH SMART
               </h1>
-              <p className="text-sm text-slate-600 dark:text-slate-400">
+              <p className="text-[15px] text-slate-600 dark:text-slate-400">
                 Tùy chỉnh giọng đọc Cambridge, chất lượng đồ họa 3D, chế độ Offline và sao lưu dữ liệu cục bộ.
               </p>
             </div>
 
             {settingsNotice && (
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-900">
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[15px] font-bold text-emerald-900">
                 {settingsNotice}
               </div>
             )}
@@ -1728,16 +1723,14 @@ const CambridgeAppShell: React.FC = () => {
                   <Volume2 className="h-5 w-5 text-indigo-600" /> Giọng đọc tiếng Anh (Web Speech API)
                 </h2>
                 <div className="space-y-2">
-                  <label className="block text-xs font-bold uppercase text-slate-500">
-                    Giọng ưu tiên
-                  </label>
+                  <label className="block text-sm font-bold text-slate-500">Giọng ưu tiên</label>
                   <div className="grid grid-cols-2 gap-2">
                     {(['en-GB', 'en-US'] as const).map((acc) => (
                       <button
                         key={acc}
                         type="button"
                         onClick={() => void updateSettings({ ttsAccent: acc })}
-                        className={`rounded-xl border px-3 py-2.5 text-sm font-bold ${
+                        className={`min-h-[42px] rounded-[10px] border px-3 text-[15px] font-bold ${
                           settings.ttsAccent === acc
                             ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-200'
                             : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
@@ -1749,7 +1742,7 @@ const CambridgeAppShell: React.FC = () => {
                   </div>
                 </div>
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs font-bold text-slate-600 dark:text-slate-300">
+                  <div className="flex items-center justify-between text-[15px] font-bold text-slate-600 dark:text-slate-300">
                     <span>Tốc độ đọc mẫu</span>
                     <span className="tabular-nums">{settings.ttsRate.toFixed(2)}x</span>
                   </div>
@@ -1770,9 +1763,9 @@ const CambridgeAppShell: React.FC = () => {
                         { lang: settings.ttsAccent, rate: settings.ttsRate },
                       )
                     }
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-200"
+                    className="inline-flex items-center gap-1.5 min-h-[40px] rounded-[10px] bg-slate-100 dark:bg-slate-800 px-3.5 text-[15px] font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-200"
                   >
-                    <Volume2 className="h-3.5 w-3.5" /> Nghe thử giọng đọc
+                    <Volume2 className="h-[18px] w-[18px]" /> Nghe thử giọng đọc
                   </button>
                 </div>
               </div>
@@ -1783,10 +1776,10 @@ const CambridgeAppShell: React.FC = () => {
                   <SlidersHorizontal className="h-5 w-5 text-teal-600" /> Đồ họa 3D &amp; Cấp độ mặc định
                 </h2>
                 <div className="space-y-2">
-                  <label className="block text-xs font-bold uppercase text-slate-500">
-                    Chất lượng hình ảnh 3D (Virtual World)
+                  <label className="block text-sm font-bold text-slate-500">
+                    Chất lượng hình ảnh 3D (Lab 2D/3D)
                   </label>
-                  <div className="grid grid-cols-4 gap-1.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {(
                       [
                         ['auto', 'Tự động'],
@@ -1802,7 +1795,7 @@ const CambridgeAppShell: React.FC = () => {
                           setGraphicsQuality(q);
                           void updateSettings({ graphicsQuality: q });
                         }}
-                        className={`rounded-xl border px-2 py-2 text-xs font-bold ${
+                        className={`min-h-[40px] rounded-[10px] border px-2 text-[15px] font-bold ${
                           graphicsQuality === q
                             ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-200'
                             : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
@@ -1814,20 +1807,20 @@ const CambridgeAppShell: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2">
-                  <p className="text-xs text-slate-600 dark:text-slate-400">
-                    Cấp độ đang chọn: <strong>{levelMeta.fullName}</strong>. Mặc định hệ thống khi mở mới là{' '}
-                    <strong>B1 Preliminary for Schools (PET)</strong>.
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                  <p className="text-[15px] text-slate-600 dark:text-slate-400">
+                    Cấp độ đang chọn: <strong>{levelMeta.fullName}</strong>. Mặc định khi mở ứng dụng lần đầu là{' '}
+                    <strong>PET – B1</strong>.
                   </p>
                   <button
                     type="button"
                     onClick={() => {
                       resetToDefaultPET();
-                      setSettingsNotice('Đã khôi phục cấp độ mặc định về B1 Preliminary for Schools (PET).');
+                      setSettingsNotice('Đã khôi phục cấp độ mặc định về B1 Preliminary for Schools (PET – B1).');
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-indigo-700"
+                    className="inline-flex items-center gap-2 min-h-[42px] rounded-[10px] bg-indigo-600 px-4 text-[15px] font-bold text-white hover:bg-indigo-700"
                   >
-                    <RotateCcw className="h-3.5 w-3.5" /> Khôi phục mặc định PET – B1
+                    <RotateCcw className="h-[18px] w-[18px]" /> Khôi phục mặc định PET – B1
                   </button>
                 </div>
               </div>
@@ -1837,19 +1830,19 @@ const CambridgeAppShell: React.FC = () => {
                 <h2 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
                   <Database className="h-5 w-5 text-emerald-600" /> Cài đặt Offline, Kết nối &amp; Sao lưu dữ liệu cục bộ
                 </h2>
-                <p className="text-sm text-slate-600 dark:text-slate-300">
+                <p className="text-[15px] text-slate-600 dark:text-slate-300">
                   Mọi bài giảng giáo viên tự tạo ({customLessons.length} bài), danh sách lớp, học sinh, bản ghi âm và kết quả đánh giá đều được bảo toàn an toàn trong IndexedDB ({storageReady ? `${lessonStats.total} bài đã nạp` : 'đang nạp...'}).
                 </p>
-                <div className="flex flex-wrap gap-2.5">
+                <div className="flex flex-wrap gap-3">
                   <button
                     type="button"
                     onClick={() => {
                       setPwaModalTab('install');
                       setPwaModalOpen(true);
                     }}
-                    className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700"
+                    className="inline-flex items-center gap-2 min-h-[44px] rounded-[10px] bg-emerald-700 px-4 text-[15px] font-bold text-white hover:bg-emerald-800 whitespace-nowrap"
                   >
-                    <Download className="h-4 w-4" /> Cài ứng dụng dùng Offline
+                    <Download className="h-[18px] w-[18px]" /> Cài ứng dụng dùng Offline
                   </button>
                   <button
                     type="button"
@@ -1857,9 +1850,9 @@ const CambridgeAppShell: React.FC = () => {
                       setPwaModalTab('connection');
                       setPwaModalOpen(true);
                     }}
-                    className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2.5 text-sm font-bold text-slate-800 dark:text-slate-100 hover:bg-slate-100"
+                    className="inline-flex items-center gap-2 min-h-[44px] rounded-[10px] border border-slate-200 dark:border-slate-700 px-4 text-[15px] font-bold text-slate-800 dark:text-slate-100 hover:bg-slate-100 whitespace-nowrap"
                   >
-                    <Smartphone className="h-4 w-4" /> Cấu hình kết nối tùy chọn (WebRTC / Signaling)
+                    <Smartphone className="h-[18px] w-[18px]" /> Kết nối tùy chọn (WebRTC / Signaling)
                   </button>
                   <button
                     type="button"
@@ -1867,9 +1860,9 @@ const CambridgeAppShell: React.FC = () => {
                       setPwaModalTab('backup');
                       setPwaModalOpen(true);
                     }}
-                    className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2.5 text-sm font-bold text-slate-800 dark:text-slate-100 hover:bg-slate-100"
+                    className="inline-flex items-center gap-2 min-h-[44px] rounded-[10px] border border-slate-200 dark:border-slate-700 px-4 text-[15px] font-bold text-slate-800 dark:text-slate-100 hover:bg-slate-100 whitespace-nowrap"
                   >
-                    <Database className="h-4 w-4" /> Sao lưu &amp; Khôi phục JSON
+                    <Database className="h-[18px] w-[18px]" /> Sao lưu &amp; Khôi phục JSON
                   </button>
                 </div>
               </div>
@@ -1882,14 +1875,14 @@ const CambridgeAppShell: React.FC = () => {
       <footer className="mt-10 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
         <div className="mx-auto max-w-[1440px] px-4 sm:px-6 py-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
           <div className="space-y-1">
-            <p className="text-sm font-extrabold text-[#162C53] dark:text-white">
+            <p className="text-[15px] font-extrabold text-[#162C53] dark:text-white">
               Copyright © 2026 – Phát triển bởi Thầy Hồ Nguyễn Đa Thiện
             </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              ENGLISH SMART – Cambridge English Learning &amp; Practice (Pre A1 Starters · A1 Movers · A2 Flyers · A2 Key · B1 Preliminary · B2 First · C1 Advanced).
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              ENGLISH SMART – CAMBRIDGE ENGLISH LEARNING &amp; PRACTICE · https://english-smart.vercel.app/
             </p>
           </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md">
+          <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md">
             Học liệu luyện tập &amp; mô phỏng phục vụ dạy và học tiếng Anh theo định hướng Cambridge English; không phải sản phẩm thi chính thức của Cambridge Assessment English.
           </p>
         </div>

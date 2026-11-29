@@ -29,12 +29,14 @@ import { useCambridge } from '../context/CambridgeContext';
 import { speakText } from '../engines/SpeakingEngine';
 import { MockTestCenter } from './MockTestCenter';
 
+export type AssessmentTab = 'mock-test' | 'bank' | 'generator' | 'validator';
+
 interface AssessmentCenterProps {
   allCambridgeLessons: Lesson[];
+  externalTab?: AssessmentTab;
+  onTabChange?: (tab: AssessmentTab) => void;
   onOpenLessonEditor?: (lesson: Lesson) => void;
 }
-
-type AssessmentTab = 'mock-test' | 'bank' | 'generator' | 'validator';
 
 /** Build 100% Cambridge Question Bank across all 7 levels with sharedContextId preservation */
 function buildCambridgeQuestionBank(): QuestionBankItem[] {
@@ -280,10 +282,21 @@ async function exportExamDocx(title: string, questions: QuestionBankItem[], incl
 
 export const AssessmentCenter: React.FC<AssessmentCenterProps> = ({
   allCambridgeLessons,
+  externalTab,
+  onTabChange,
   onOpenLessonEditor,
 }) => {
   const { level, markMockTestCompleted } = useCambridge();
-  const [activeTab, setActiveTab] = useState<AssessmentTab>('mock-test');
+  const [activeTab, setActiveTabState] = useState<AssessmentTab>(externalTab || 'mock-test');
+
+  useEffect(() => {
+    if (externalTab) setActiveTabState(externalTab);
+  }, [externalTab]);
+
+  const setActiveTab = (next: AssessmentTab) => {
+    setActiveTabState(next);
+    onTabChange?.(next);
+  };
 
   const questionBank = useMemo(() => buildCambridgeQuestionBank(), []);
 

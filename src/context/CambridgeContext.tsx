@@ -163,6 +163,7 @@ export interface CambridgeContextValue {
   markGameCompleted: (gameId: string) => void;
   markMockTestCompleted: (testId: string) => void;
   registerUnsavedGuard: (guard: (() => boolean) | null) => void;
+  canNavigateAway: () => boolean;
 }
 
 const CambridgeContext = createContext<CambridgeContextValue | null>(null);
@@ -338,6 +339,7 @@ export const CambridgeProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       markGameCompleted,
       markMockTestCompleted,
       registerUnsavedGuard,
+      canNavigateAway: canSwitchLevel,
     }),
     [
       persisted.level,
@@ -361,6 +363,7 @@ export const CambridgeProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       markGameCompleted,
       markMockTestCompleted,
       registerUnsavedGuard,
+      canSwitchLevel,
     ],
   );
 

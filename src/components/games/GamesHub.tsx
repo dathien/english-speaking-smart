@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Clock,
@@ -23,14 +23,40 @@ import { CoreGamesSetD } from './CoreGamesSetD';
 interface GamesHubProps {
   allLessons: Lesson[];
   initialLevel?: CambridgeLevel;
+  externalCategoryFilter?: 'all' | GameMetadata['category'];
+  externalLevelOnly?: boolean;
 }
 
-export const GamesHub: React.FC<GamesHubProps> = ({ allLessons, initialLevel }) => {
+export const GamesHub: React.FC<GamesHubProps> = ({
+  allLessons,
+  initialLevel,
+  externalCategoryFilter,
+  externalLevelOnly,
+}) => {
   const { level: globalLevel, markGameCompleted } = useCambridge();
   const [selectedGame, setSelectedGame] = useState<GameMetadata | null>(null);
   const [activeGameLevel, setActiveGameLevel] = useState<CambridgeLevel>(initialLevel || globalLevel);
-  const [categoryFilter, setCategoryFilter] = useState<'all' | GameMetadata['category']>('all');
-  const [levelOnly, setLevelOnly] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState<'all' | GameMetadata['category']>(
+    externalCategoryFilter || 'all',
+  );
+  const [levelOnly, setLevelOnly] = useState(Boolean(externalLevelOnly));
+
+  useEffect(() => {
+    setActiveGameLevel(globalLevel);
+  }, [globalLevel]);
+
+  useEffect(() => {
+    if (externalCategoryFilter !== undefined) {
+      setCategoryFilter(externalCategoryFilter);
+      setSelectedGame(null);
+    }
+  }, [externalCategoryFilter]);
+
+  useEffect(() => {
+    if (externalLevelOnly !== undefined) {
+      setLevelOnly(externalLevelOnly);
+    }
+  }, [externalLevelOnly]);
   const [playMode, setPlayMode] = useState<'individual' | 'teams'>('individual');
   const [scoreA, setScoreA] = useState(0);
   const [scoreB, setScoreB] = useState(0);
