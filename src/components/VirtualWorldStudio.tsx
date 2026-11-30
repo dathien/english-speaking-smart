@@ -34,6 +34,7 @@ import {
   VirtualWorld3DEngine,
   type VirtualWorld3DHandle,
   type VirtualWorldClickEvent,
+  type VirtualWorldInteractionEvent,
 } from '../engines/VirtualWorld3DEngine';
 import { SpeakingRecorder } from './SpeakingRecorder';
 import type { VirtualWorldCharacterSpec, VirtualWorldObjectSpec } from '../types';
@@ -120,6 +121,13 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
   const [lampOn, setLampOn] = useState(true);
   const [doorOpen, setDoorOpen] = useState(false);
   const [bookPicked, setBookPicked] = useState(false);
+  const [isInteractionAnimating, setIsInteractionAnimating] = useState(false);
+  const [actionCaption, setActionCaption] = useState<{
+    text: string;
+    phase: 'acting' | 'done';
+    kind: 'lamp' | 'book' | 'door';
+  } | null>(null);
+  const captionTimerRef = useRef<number | null>(null);
   const [inspectedObject, setInspectedObject] = useState<VirtualWorldObjectSpec | null>(null);
   const [inspectedChar, setInspectedChar] = useState<VirtualWorldCharacterSpec | null>(null);
   const [lastPropName, setLastPropName] = useState<string | null>(null);
@@ -130,16 +138,143 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
   // Interactive 2D coordinates (0..100%)
   const [pos2D, setPos2D] = useState<{ x: number; y: number }>({ x: 38, y: 78 });
 
+  useEffect(() => {
+    return () => {
+      if (captionTimerRef.current) window.clearTimeout(captionTimerRef.current);
+    };
+  }, []);
+
   const currentTask = activeEnv.tasks[taskIndex % activeEnv.tasks.length];
   const focusMovable: 'ball' | 'avatar' = currentTask.targetItemId === 'avatar' ? 'avatar' : 'ball';
 
   const maybeSpeak = (text: string) => {
-    if (soundEnabled) {
+    if (soundEnabled && text) {
       speakText(text, { lang: ttsAccent, rate: ttsRate });
     }
   };
 
+  const clearCaptionTimer = () => {
+    if (captionTimerRef.current) {
+      window.clearTimeout(captionTimerRef.current);
+      captionTimerRef.current = null;
+    }
+  };
+
+  const handleInteractionUpdate = (ev: VirtualWorldInteractionEvent) => {
+    clearCaptionTimer();
+    if (ev.kind === 'lamp') setLampOn(ev.state);
+    if (ev.kind === 'book') setBookPicked(ev.state);
+    if (ev.kind === 'door') setDoorOpen(ev.state);
+
+    setLastPropName(null);
+    setIsInteractionAnimating(ev.active);
+
+    if (ev.phase === 'start') {
+      setActionCaption({ text: ev.commandEn, phase: 'acting', kind: ev.kind });
+      // Book choreography runs ~2s so start + done sentences play cleanly without clipping;
+      // Lamp transition is 800ms so we speak the clear settled result sentence on completion.
+      if (ev.kind === 'book') {
+        maybeSpeak(ev.commandEn);
+      }
+    } else {
+      setActionCaption({ text: ev.resultEn, phase: 'done', kind: ev.kind });
+      maybeSpeak(ev.resultEn);
+      captionTimerRef.current = window.setTimeout(() => {
+        setActionCaption(null);
+      }, 4200);
+    }
+  };
+
+  const run2DAnimatedInteraction = (
+    kind: 'lamp' | 'book' | 'door',
+    nextState: boolean,
+    commandEn: string,
+    resultEn: string,
+    durationMs: number,
+  ) => {
+    clearCaptionTimer();
+    setLastPropName(null);
+    setIsInteractionAnimating(true);
+    setActionCaption({ text: commandEn, phase: 'acting', kind });
+    if (kind === 'book') {
+      maybeSpeak(commandEn);
+    }
+
+    captionTimerRef.current = window.setTimeout(() => {
+      setIsInteractionAnimating(false);
+      setActionCaption({ text: resultEn, phase: 'done', kind });
+      maybeSpeak(resultEn);
+      captionTimerRef.current = window.setTimeout(() => {
+        setActionCaption(null);
+      }, 4200);
+    }, durationMs);
+
+    if (kind === 'lamp') setLampOn(nextState);
+    if (kind === 'book') setBookPicked(nextState);
+    if (kind === 'door') setDoorOpen(nextState);
+  };
+
+  const syncInspectedByType = (interactiveType: VirtualWorldObjectSpec['interactiveType']) => {
+    const match = activeEnv.interactiveObjects.find((o) => o.interactiveType === interactiveType);
+    if (match) {
+      setInspectedObject(match);
+      setInspectedChar(null);
+    }
+  };
+
+  const triggerLampAction = () => {
+    syncInspectedByType('toggle-lamp');
+    if (renderMode === '3d' && engine3DRef.current) {
+      const next = engine3DRef.current.toggleLamp();
+      setLampOn(next);
+    } else {
+      const next = !lampOn;
+      run2DAnimatedInteraction(
+        'lamp',
+        next,
+        next ? 'Turn on the light.' : 'Turn off the light.',
+        next ? 'The light is on.' : 'The light is off.',
+        800,
+      );
+    }
+  };
+
+  const triggerBookAction = () => {
+    syncInspectedByType('pick-book');
+    if (renderMode === '3d' && engine3DRef.current) {
+      const next = engine3DRef.current.toggleBook();
+      setBookPicked(next);
+    } else {
+      const next = !bookPicked;
+      run2DAnimatedInteraction(
+        'book',
+        next,
+        next ? 'Pick up the book from the bookshelf.' : 'Put the book back on the bookshelf.',
+        next ? 'You are holding the book.' : 'The book is back on the bookshelf.',
+        next ? 1400 : 1700,
+      );
+    }
+  };
+
+  const triggerDoorAction = () => {
+    syncInspectedByType('toggle-door');
+    if (renderMode === '3d' && engine3DRef.current) {
+      const next = engine3DRef.current.toggleDoor();
+      setDoorOpen(next);
+    } else {
+      const next = !doorOpen;
+      run2DAnimatedInteraction(
+        'door',
+        next,
+        next ? 'Open the door.' : 'Close the door.',
+        next ? 'The door is open.' : 'The door is closed.',
+        450,
+      );
+    }
+  };
+
   const handleSelectEnv = (id: string) => {
+    clearCaptionTimer();
     setSelectedEnvId(id);
     setTaskIndex(0);
     setSelectedChoice(null);
@@ -147,6 +282,8 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
     setInspectedObject(null);
     setInspectedChar(null);
     setLastPropName(null);
+    setActionCaption(null);
+    setIsInteractionAnimating(false);
     setLampOn(true);
     setDoorOpen(false);
     setBookPicked(false);
@@ -154,10 +291,13 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
   };
 
   const handleReset = () => {
+    clearCaptionTimer();
     engine3DRef.current?.resetScene();
     setPos2D({ x: 38, y: 78 });
     setSelectedChoice(null);
     setTaskFeedback(null);
+    setActionCaption(null);
+    setIsInteractionAnimating(false);
     setIsAutoRotating(false);
     setLampOn(true);
     setDoorOpen(false);
@@ -186,10 +326,17 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
       setInspectedObject(ev.objectSpec);
       setInspectedChar(null);
       setLastPropName(null);
+      const isAnimatedToggle =
+        ev.toggledState?.lampOn !== undefined ||
+        ev.toggledState?.doorOpen !== undefined ||
+        ev.toggledState?.bookPicked !== undefined;
       if (ev.toggledState?.lampOn !== undefined) setLampOn(ev.toggledState.lampOn);
       if (ev.toggledState?.doorOpen !== undefined) setDoorOpen(ev.toggledState.doorOpen);
       if (ev.toggledState?.bookPicked !== undefined) setBookPicked(ev.toggledState.bookPicked);
-      maybeSpeak(`${ev.objectSpec.nameEn}. ${ev.objectSpec.exampleEn}`);
+      // Avoid double speech when synchronized interaction feedback already speaks the action sentence
+      if (!isAnimatedToggle) {
+        maybeSpeak(`${ev.objectSpec.nameEn}. ${ev.objectSpec.exampleEn}`);
+      }
       return;
     }
     setLastPropName(ev.label);
@@ -200,16 +347,14 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
     setInspectedObject(obj);
     setInspectedChar(null);
     if (obj.interactiveType === 'toggle-lamp') {
-      const next = renderMode === '3d' && engine3DRef.current ? engine3DRef.current.toggleLamp() : !lampOn;
-      setLampOn(next);
+      triggerLampAction();
     } else if (obj.interactiveType === 'toggle-door') {
-      const next = renderMode === '3d' && engine3DRef.current ? engine3DRef.current.toggleDoor() : !doorOpen;
-      setDoorOpen(next);
+      triggerDoorAction();
     } else if (obj.interactiveType === 'pick-book') {
-      const next = renderMode === '3d' && engine3DRef.current ? engine3DRef.current.toggleBook() : !bookPicked;
-      setBookPicked(next);
+      triggerBookAction();
+    } else {
+      maybeSpeak(`${obj.nameEn}. ${obj.exampleEn}`);
     }
-    maybeSpeak(`${obj.nameEn}. ${obj.exampleEn}`);
   };
 
   const handleNudge = (dx: number, dz: number) => {
@@ -425,10 +570,14 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
                 targetPosition={currentTask.targetPosition}
                 focusMovable={focusMovable}
                 graphicsQuality={graphicsQuality}
+                initialLampOn={lampOn}
+                initialDoorOpen={doorOpen}
+                initialBookPicked={bookPicked}
                 onSceneClick={handleSceneClick}
+                onInteractionUpdate={handleInteractionUpdate}
               />
             ) : (
-              /* Interactive 2D Mode with full object/character/lamp/door parity */
+              /* Interactive 2D Mode with full lamp light glow/spill & animated book parity */
               <div
                 className="relative w-full h-full select-none cursor-crosshair overflow-hidden"
                 onClick={(e) => {
@@ -441,9 +590,51 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
                 <img
                   src={activeEnv.heroImage}
                   alt={activeEnv.nameEn}
-                  className={`w-full h-full object-cover transition-all duration-300 ${lampOn ? 'brightness-100' : 'brightness-50'}`}
+                  className={`w-full h-full object-cover transition-all duration-700 ${
+                    lampOn ? 'brightness-100 saturate-105' : 'brightness-[0.42] saturate-75'
+                  }`}
                 />
-                <div className="absolute inset-0 bg-slate-950/15" />
+                {/* Evening ambient shadow when light is OFF */}
+                <div
+                  className={`absolute inset-0 pointer-events-none transition-opacity duration-700 bg-slate-950/55 ${
+                    lampOn ? 'opacity-0' : 'opacity-100'
+                  }`}
+                />
+                {/* Warm Lamp Glow & Spill Pool in 2D when light is ON */}
+                {activeEnv.isIndoor && (
+                  <div
+                    className={`absolute pointer-events-none transition-opacity duration-700 ${
+                      lampOn ? 'opacity-100' : 'opacity-0'
+                    }`}
+                    style={{
+                      left: '14%',
+                      top: '50%',
+                      width: '46%',
+                      height: '76%',
+                      transform: 'translate(-35%, -38%)',
+                      background:
+                        'radial-gradient(circle at 42% 35%, rgba(254, 243, 199, 0.62) 0%, rgba(251, 191, 36, 0.28) 36%, rgba(245, 158, 11, 0) 74%)',
+                      mixBlendMode: 'screen',
+                    }}
+                  />
+                )}
+
+                {/* Animated Storybook transfer in 2D (Bookshelf <-> Character) */}
+                {activeEnv.isIndoor && (
+                  <div
+                    style={{
+                      left: bookPicked ? '32%' : '50%',
+                      top: bookPicked ? '68%' : '34%',
+                    }}
+                    className={`absolute -translate-x-1/2 -translate-y-1/2 px-2.5 py-1 rounded-lg bg-blue-700 text-amber-200 text-xs font-bold border-2 border-amber-300 shadow-lg pointer-events-none transition-all duration-[1500ms] ease-in-out ${
+                      actionCaption?.kind === 'book' && actionCaption.phase === 'acting'
+                        ? 'ring-4 ring-amber-300/70 scale-110'
+                        : ''
+                    }`}
+                  >
+                    Storybook {bookPicked ? '(In hand)' : '(On shelf)'}
+                  </div>
+                )}
 
                 {/* Interactive Object Hotspots in 2D */}
                 {activeEnv.interactiveObjects.map((obj) => (
@@ -455,11 +646,17 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
                       handleObjectQuickAction(obj);
                     }}
                     style={{ left: `${obj.position2D.x}%`, top: `${obj.position2D.y}%` }}
-                    className="absolute -translate-x-1/2 -translate-y-1/2 px-2.5 py-1.5 rounded-xl bg-slate-950/90 hover:bg-indigo-700 text-white text-xs font-bold border border-white/80 shadow-md transition-colors"
+                    className={`absolute -translate-x-1/2 -translate-y-1/2 px-2.5 py-1.5 rounded-xl bg-slate-950/90 hover:bg-indigo-700 text-white text-xs font-bold border shadow-md transition-all ${
+                      (obj.interactiveType === 'toggle-lamp' && actionCaption?.kind === 'lamp' && actionCaption.phase === 'acting') ||
+                      (obj.interactiveType === 'pick-book' && actionCaption?.kind === 'book' && actionCaption.phase === 'acting')
+                        ? 'border-amber-300 ring-2 ring-amber-300'
+                        : 'border-white/80'
+                    }`}
                   >
                     {obj.nameEn}
                     {obj.interactiveType === 'toggle-lamp' ? (lampOn ? ' (ON)' : ' (OFF)') : ''}
-                    {obj.interactiveType === 'toggle-door' ? (doorOpen ? ' (Mở)' : ' (Đóng)') : ''}
+                    {obj.interactiveType === 'toggle-door' ? (doorOpen ? ' (Open)' : ' (Closed)') : ''}
+                    {obj.interactiveType === 'pick-book' ? (bookPicked ? ' (In hand)' : ' (On shelf)') : ''}
                   </button>
                 ))}
 
@@ -488,12 +685,25 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
             <div className="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
               <div className="flex flex-wrap items-center gap-2 pointer-events-auto">
                 <span className="px-3 py-1.5 rounded-lg bg-slate-950/90 text-white text-xs font-bold">
-                  Đèn: {lampOn ? 'Bật' : 'Tắt'} · Cửa: {doorOpen ? 'Đang mở' : 'Đang đóng'}
+                  Đèn: {lampOn ? 'Bật' : 'Tắt'} · Sách: {bookPicked ? 'Đang cầm' : 'Trên kệ'} · Cửa:{' '}
+                  {doorOpen ? 'Mở' : 'Đóng'}
                 </span>
-                {lastPropName && (
-                  <span className="px-3 py-1.5 rounded-lg bg-indigo-900/95 text-white text-xs font-semibold">
-                    Vừa chạm: {lastPropName}
+                {actionCaption ? (
+                  <span
+                    className={`px-3.5 py-1.5 rounded-lg text-sm font-bold shadow-md border ${
+                      actionCaption.phase === 'acting'
+                        ? 'bg-amber-950/95 text-amber-100 border-amber-400/70'
+                        : 'bg-emerald-950/95 text-emerald-100 border-emerald-400/70'
+                    }`}
+                  >
+                    {actionCaption.text}
                   </span>
+                ) : (
+                  lastPropName && (
+                    <span className="px-3 py-1.5 rounded-lg bg-indigo-900/95 text-white text-xs font-semibold">
+                      Vừa chạm: {lastPropName}
+                    </span>
+                  )
                 )}
               </div>
 
@@ -507,8 +717,8 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
               </button>
             </div>
 
-            {/* Collapsible Subtitle / Narration Overlay (4 Subtitle Modes) */}
-            {showNarration && subtitleMode !== 'hidden' && (
+            {/* Collapsible Subtitle / Narration Overlay — auto-tucks out of the way during active 3D animations */}
+            {showNarration && subtitleMode !== 'hidden' && !isInteractionAnimating && (
               <div className="absolute bottom-3 left-3 right-3 rounded-xl bg-slate-950/92 text-white p-3.5 border border-slate-700/80">
                 {(subtitleMode === 'en-only' || subtitleMode === 'en-vi') && (
                   <p className="text-[15px] font-semibold leading-snug">{activeEnv.narrationEn}</p>
@@ -652,30 +862,22 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    const next = renderMode === '3d' && engine3DRef.current ? engine3DRef.current.toggleLamp() : !lampOn;
-                    setLampOn(next);
-                    maybeSpeak(next ? 'Turn on the lamp.' : 'Turn off the lamp.');
-                  }}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold ${
+                  onClick={triggerLampAction}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
                     lampOn
                       ? 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200'
                       : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
                   }`}
                 >
                   <Lightbulb className="w-3.5 h-3.5" />
-                  {lampOn ? 'Tắt đèn' : 'Bật đèn'}
+                  {lampOn ? 'Tắt đèn (Turn off)' : 'Bật đèn (Turn on)'}
                 </button>
 
                 {activeEnv.isIndoor && (
                   <>
                     <button
                       type="button"
-                      onClick={() => {
-                        const next = renderMode === '3d' && engine3DRef.current ? engine3DRef.current.toggleDoor() : !doorOpen;
-                        setDoorOpen(next);
-                        maybeSpeak(next ? 'Open the door.' : 'Close the door.');
-                      }}
+                      onClick={triggerDoorAction}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-200 text-xs font-bold"
                     >
                       <DoorOpen className="w-3.5 h-3.5" />
@@ -684,15 +886,15 @@ export const VirtualWorldStudio: React.FC<VirtualWorldStudioProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => {
-                        const next = renderMode === '3d' && engine3DRef.current ? engine3DRef.current.toggleBook() : !bookPicked;
-                        setBookPicked(next);
-                        maybeSpeak(next ? 'Pick up the storybook from the bookshelf.' : 'Put the storybook back on the shelf.');
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200 text-xs font-bold"
+                      onClick={triggerBookAction}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                        bookPicked
+                          ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                          : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100'
+                      }`}
                     >
                       <BookOpen className="w-3.5 h-3.5" />
-                      {bookPicked ? 'Đặt lại sách' : 'Cầm sách'}
+                      {bookPicked ? 'Đặt lại sách (Put the book back)' : 'Cầm sách (Pick up book)'}
                     </button>
                   </>
                 )}
