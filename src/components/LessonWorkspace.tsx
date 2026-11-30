@@ -902,6 +902,10 @@ export const LessonWorkspace: React.FC<LessonWorkspaceProps> = ({
           {!isPictureStoryLesson && (
             <div className="space-y-4">
               <h3 className="text-xl font-bold text-[#162C53]">Câu hỏi luyện nói & Ghi âm bài trả lời</h3>
+              <div className="rounded-xl border border-indigo-100 bg-indigo-50/70 px-4 py-3 text-[15px] leading-relaxed text-slate-700">
+                <strong className="font-bold text-[#162C53]">Hướng dẫn luyện nói:</strong>{' '}
+                Hãy nói tự nhiên, sử dụng từ vựng phù hợp, diễn đạt ý rõ ràng, phát âm dễ hiểu và tích cực tương tác trong hội thoại. Sau mỗi lượt luyện tập, xem nhận xét để cải thiện kỹ năng Speaking.
+              </div>
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 {lesson.questions.map((q, idx) => (
                   <div key={q.id} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">

@@ -704,9 +704,10 @@ export const CambridgeLearningWorkspace: React.FC<CambridgeLearningWorkspaceProp
               {unit.speaking.examPart} · Role Play ({unit.speaking.roleplayRoles.join(' & ')})
             </p>
             <h2 className="text-2xl font-extrabold text-slate-900 dark:text-white">{unit.speaking.scenario}</h2>
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              Lưu ý minh bạch: Hệ thống hỗ trợ ghi âm, nghe lại và đối chiếu tiêu chí Rubric giáo viên; không tự tuyên bố chấm phát âm chuẩn Cambridge tự động.
-            </p>
+            <div className="rounded-xl border border-indigo-100 dark:border-indigo-900/60 bg-indigo-50/70 dark:bg-indigo-950/40 px-4 py-3 text-[15px] leading-relaxed text-slate-700 dark:text-slate-200">
+              <strong className="font-bold text-[#162C53] dark:text-indigo-200">Hướng dẫn luyện nói:</strong>{' '}
+              Hãy nói tự nhiên, sử dụng từ vựng phù hợp, diễn đạt ý rõ ràng, phát âm dễ hiểu và tích cực tương tác trong hội thoại. Sau mỗi lượt luyện tập, xem nhận xét để cải thiện kỹ năng Speaking.
+            </div>
 
             {unit.speaking.prompts.map((sp) => (
               <div key={sp.id} className="space-y-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 p-4">
