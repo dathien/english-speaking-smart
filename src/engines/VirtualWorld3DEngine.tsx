@@ -2,10 +2,18 @@ import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import type { VirtualWorldCharacterSpec, VirtualWorldEnv, VirtualWorldObjectSpec } from '../types';
+import type {
+  VirtualWorldActionSpec,
+  VirtualWorldCharacterSpec,
+  VirtualWorldEnv,
+  VirtualWorldObjectSpec,
+} from '../types';
+import { getLabSceneConfig } from './LabSceneRegistry';
+import { buildPresetEnvironment3D, type InteractivePropHandle } from './lab3DSceneBuilders';
 
 export interface VirtualWorldInteractionEvent {
-  kind: 'lamp' | 'book' | 'door';
+  kind: 'lamp' | 'book' | 'door' | 'custom';
+  actionId?: string;
   phase: 'start' | 'done';
   active: boolean;
   state: boolean;
@@ -19,7 +27,7 @@ export interface VirtualWorldClickEvent {
   label: string;
   objectSpec?: VirtualWorldObjectSpec;
   characterSpec?: VirtualWorldCharacterSpec;
-  toggledState?: { lampOn?: boolean; doorOpen?: boolean; bookPicked?: boolean };
+  toggledState?: { lampOn?: boolean; doorOpen?: boolean; bookPicked?: boolean; customActionId?: string };
 }
 
 export interface VirtualWorld3DHandle {
@@ -34,6 +42,8 @@ export interface VirtualWorld3DHandle {
   toggleLamp: () => boolean;
   toggleDoor: () => boolean;
   toggleBook: () => boolean;
+  triggerCustomAction: (action: VirtualWorldActionSpec) => void;
+  focusOnObject: (objectId: string) => void;
   getStateSnapshot: () => {
     ballPos: { x: number; y: number; z: number };
     avatarPos: { x: number; y: number; z: number };
@@ -1003,112 +1013,6 @@ function buildIndoorPlant(scale = 1): THREE.Group {
   return g;
 }
 
-/** Composite Layered Outdoor Tree */
-function buildCompositeTree(scale = 1): THREE.Group {
-  const g = new THREE.Group();
-  g.name = 'green tree';
-  const trunkMat = new THREE.MeshStandardMaterial({ color: '#784824', roughness: 0.88 });
-  const leafDark = new THREE.MeshStandardMaterial({ color: '#15803D', roughness: 0.75 });
-  const leafMid = new THREE.MeshStandardMaterial({ color: '#22C55E', roughness: 0.7 });
-
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.24, 1.5, 10), trunkMat);
-  trunk.position.y = 0.75;
-  trunk.castShadow = true;
-  g.add(trunk);
-
-  const c1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.72, 1), leafDark);
-  c1.position.set(-0.35, 1.75, 0.12);
-  c1.castShadow = true;
-  g.add(c1);
-
-  const c2 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.68, 1), leafDark);
-  c2.position.set(0.38, 1.72, -0.15);
-  c2.castShadow = true;
-  g.add(c2);
-
-  const c3 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.84, 1), leafMid);
-  c3.position.set(0, 2.2, 0);
-  c3.castShadow = true;
-  g.add(c3);
-
-  g.scale.setScalar(scale);
-  return g;
-}
-
-/** Composite Architectural Building for Outdoor Environments */
-function buildCompositeBuilding(variant: 'shop' | 'eco-tower' | 'museum', accentHex: string): THREE.Group {
-  const g = new THREE.Group();
-  g.name = variant === 'shop' ? 'corner shop' : variant === 'eco-tower' ? 'eco smart tower' : 'heritage pavilion';
-
-  const baseColor = variant === 'shop' ? '#B45309' : variant === 'eco-tower' ? '#0F766E' : '#E2D9C8';
-  const bodyH = variant === 'eco-tower' ? 3.8 : 2.3;
-  const bodyW = variant === 'eco-tower' ? 1.85 : 2.5;
-  const bodyD = 1.7;
-
-  const plinth = new THREE.Mesh(
-    new THREE.BoxGeometry(bodyW + 0.24, 0.16, bodyD + 0.24),
-    new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.7 }),
-  );
-  plinth.position.y = 0.08;
-  g.add(plinth);
-
-  const body = new THREE.Mesh(
-    new THREE.BoxGeometry(bodyW, bodyH, bodyD),
-    new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.52, metalness: variant === 'eco-tower' ? 0.25 : 0.05 }),
-  );
-  body.position.y = 0.16 + bodyH / 2;
-  body.castShadow = true;
-  body.receiveShadow = true;
-  g.add(body);
-
-  const glassMat = new THREE.MeshPhysicalMaterial({
-    color: variant === 'eco-tower' ? '#7DD3FC' : '#FEF3C7',
-    roughness: 0.14,
-    metalness: 0.1,
-  });
-  const rows = variant === 'eco-tower' ? 3 : 1;
-  for (let r = 0; r < rows; r++) {
-    for (let c = -1; c <= 1; c += 2) {
-      const win = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.06), glassMat);
-      win.position.set(c * 0.45, 1.05 + r * 0.92, bodyD / 2 + 0.02);
-      g.add(win);
-    }
-  }
-
-  const door = new THREE.Mesh(
-    new THREE.BoxGeometry(0.56, 0.95, 0.08),
-    new THREE.MeshStandardMaterial({ color: '#451A03', roughness: 0.6 }),
-  );
-  door.position.set(0, 0.64, bodyD / 2 + 0.03);
-  g.add(door);
-
-  if (variant === 'shop') {
-    const awning = new THREE.Mesh(
-      new THREE.BoxGeometry(bodyW + 0.12, 0.16, 0.65),
-      new THREE.MeshStandardMaterial({ color: '#DC2626', roughness: 0.55 }),
-    );
-    awning.position.set(0, 1.48, bodyD / 2 + 0.3);
-    awning.rotation.x = 0.22;
-    g.add(awning);
-  } else if (variant === 'eco-tower') {
-    const roofGarden = new THREE.Mesh(
-      new THREE.BoxGeometry(bodyW - 0.1, 0.2, bodyD - 0.1),
-      new THREE.MeshStandardMaterial({ color: '#22C55E', roughness: 0.8 }),
-    );
-    roofGarden.position.y = 0.16 + bodyH + 0.1;
-    g.add(roofGarden);
-  } else {
-    const roof = new THREE.Mesh(
-      new THREE.ConeGeometry(1.9, 0.72, 4),
-      new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.5 }),
-    );
-    roof.position.y = 0.16 + bodyH + 0.36;
-    roof.rotation.y = Math.PI / 4;
-    g.add(roof);
-  }
-
-  return g;
-}
 
 /** Interactive Movable Object (Toy Ball / Eco Module) */
 function buildMovableItem(isFutureCity: boolean, id: string, nameEn: string): THREE.Group {
@@ -1189,6 +1093,8 @@ export const VirtualWorld3DEngine = React.forwardRef<VirtualWorld3DHandle, Virtu
       triggerLampToggle: () => boolean;
       triggerBookToggle: () => boolean;
       triggerDoorToggle: () => boolean;
+      triggerCustomAction: (action: VirtualWorldActionSpec) => void;
+      focusOnObject: (objectId: string) => void;
       triggerResetScene: () => void;
       cancelCameraFocus: () => void;
       requestRender: () => void;
@@ -1209,6 +1115,8 @@ export const VirtualWorld3DEngine = React.forwardRef<VirtualWorld3DHandle, Virtu
       triggerLampToggle: () => true,
       triggerBookToggle: () => false,
       triggerDoorToggle: () => false,
+      triggerCustomAction: () => {},
+      focusOnObject: () => {},
       triggerResetScene: () => {},
       cancelCameraFocus: () => {},
       requestRender: () => {},
@@ -1304,6 +1212,8 @@ export const VirtualWorld3DEngine = React.forwardRef<VirtualWorld3DHandle, Virtu
       toggleLamp: () => apiRef.current.triggerLampToggle(),
       toggleDoor: () => apiRef.current.triggerDoorToggle(),
       toggleBook: () => apiRef.current.triggerBookToggle(),
+      triggerCustomAction: (action: VirtualWorldActionSpec) => apiRef.current.triggerCustomAction(action),
+      focusOnObject: (objectId: string) => apiRef.current.focusOnObject(objectId),
       getStateSnapshot: () => ({
         ballPos: apiRef.current.ballGroup
           ? {
@@ -1369,12 +1279,13 @@ export const VirtualWorld3DEngine = React.forwardRef<VirtualWorld3DHandle, Virtu
       container.innerHTML = '';
       container.appendChild(renderer.domElement);
 
+      const sceneConfig = getLabSceneConfig(env);
       const scene = new THREE.Scene();
       scene.background = new THREE.Color(env.skyColor);
-      scene.fog = new THREE.Fog(env.skyColor, 14, 34);
+      scene.fog = new THREE.Fog(env.skyColor, sceneConfig.lighting.fogNear, sceneConfig.lighting.fogFar);
 
-      const camera = new THREE.PerspectiveCamera(44, width / height, 0.1, 80);
-      camera.position.set(0, 4.3, 6.8);
+      const camera = new THREE.PerspectiveCamera(44, width / height, 0.1, 90);
+      camera.position.set(...sceneConfig.camera.position);
 
       // RoomEnvironment IBL
       const pmrem = new THREE.PMREMGenerator(renderer);
@@ -1384,34 +1295,44 @@ export const VirtualWorld3DEngine = React.forwardRef<VirtualWorld3DHandle, Virtu
       roomEnv.dispose();
       pmrem.dispose();
 
-      // Balanced Three-Point Educational Studio Lighting
-      const hemi = new THREE.HemisphereLight('#FFFBEB', '#927962', 0.92);
+      // Balanced Three-Point Educational Studio Lighting (per scene preset!)
+      const hemi = new THREE.HemisphereLight(
+        sceneConfig.lighting.hemiSky,
+        sceneConfig.lighting.hemiGround,
+        sceneConfig.lighting.hemiIntensity,
+      );
       scene.add(hemi);
 
-      const keyLight = new THREE.DirectionalLight('#FFF7ED', 1.55);
+      const keyLight = new THREE.DirectionalLight(
+        sceneConfig.lighting.keyColor,
+        sceneConfig.lighting.keyIntensity,
+      );
       keyLight.position.set(5.5, 9, 6);
       if (renderer.shadowMap.enabled) {
         keyLight.castShadow = true;
         const mapSz = graphicsQuality === 'high' ? 2048 : 1024;
         keyLight.shadow.mapSize.set(mapSz, mapSz);
         keyLight.shadow.camera.near = 1;
-        keyLight.shadow.camera.far = 26;
-        keyLight.shadow.camera.left = -7;
-        keyLight.shadow.camera.right = 7;
-        keyLight.shadow.camera.top = 7;
-        keyLight.shadow.camera.bottom = -7;
+        keyLight.shadow.camera.far = 28;
+        keyLight.shadow.camera.left = -8;
+        keyLight.shadow.camera.right = 8;
+        keyLight.shadow.camera.top = 8;
+        keyLight.shadow.camera.bottom = -8;
         keyLight.shadow.bias = -0.0004;
         keyLight.shadow.normalBias = 0.02;
       }
       scene.add(keyLight);
 
-      const rimLight = new THREE.DirectionalLight('#BAE6FD', 0.42);
+      const rimLight = new THREE.DirectionalLight(
+        sceneConfig.lighting.rimColor,
+        sceneConfig.lighting.rimIntensity,
+      );
       rimLight.position.set(-6, 5, -5);
       scene.add(rimLight);
 
       // Ground plane
       const ground = new THREE.Mesh(
-        new THREE.PlaneGeometry(24, 24),
+        new THREE.PlaneGeometry(34, 34),
         new THREE.MeshStandardMaterial({ color: env.groundColor, roughness: 0.84 }),
       );
       ground.rotation.x = -Math.PI / 2;
@@ -1423,18 +1344,15 @@ export const VirtualWorld3DEngine = React.forwardRef<VirtualWorld3DHandle, Virtu
       let bookshelfRig: BookshelfRig | null = null;
       let doorPivot: THREE.Group | null = null;
       let winGlassMat: THREE.MeshStandardMaterial | null = null;
+      let customAnimatedParts: Array<{ object: THREE.Object3D; mode: 'spin-z' | 'spin-y' | 'bob' | 'flicker'; speed: number; baseY: number }> = [];
+      let customInteractiveHandles = new Map<string, InteractivePropHandle>();
 
-      const isFamilyRoom = env.scenePreset === 'family-room' || env.scenePreset === 'modern-family-home';
+      const isFamilyRoom = env.scenePreset === 'family-room';
       const isFuture =
-        env.scenePreset === 'future-city' ||
-        env.scenePreset === 'future-transit' ||
-        env.scenePreset === 'climate-lab' ||
-        env.scenePreset === 'ai-innovation-lab';
-      const isShop =
-        env.scenePreset === 'neighbourhood' ||
-        env.scenePreset === 'traffic-junction' ||
-        env.scenePreset === 'transport-street' ||
-        env.scenePreset === 'shopping-mall';
+        env.scenePreset === 'smart-city' ||
+        env.scenePreset === 'tech-life-lab' ||
+        env.scenePreset === 'sustainable-development' ||
+        env.scenePreset === 'global-challenges';
 
       // Helper to disable raycasting on decorative volumetric overlays so clicks only hit real solid objects
       const disableOverlayRaycast = (root: THREE.Object3D) => {
@@ -1600,87 +1518,42 @@ export const VirtualWorld3DEngine = React.forwardRef<VirtualWorld3DHandle, Virtu
           blk.name = 'wooden toy blocks';
           scene.add(blk);
         });
-      } else if (env.isIndoor) {
-        // Rich Indoor Classroom / Studio / AI Lab / Museum / Office
-        const wallMat = new THREE.MeshStandardMaterial({ color: '#F8FAFC', roughness: 0.88 });
-        const backWall = new THREE.Mesh(new THREE.BoxGeometry(11, 4.3, 0.22), wallMat);
-        backWall.position.set(0, 2.15, -3.8);
-        backWall.receiveShadow = true;
-        scene.add(backWall);
-
-        // Presentation Smart Board / Chalkboard
-        const boardFrame = new THREE.Mesh(
-          new THREE.BoxGeometry(4.2, 1.9, 0.14),
-          new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.45 }),
-        );
-        boardFrame.position.set(-0.4, 2.25, -3.65);
-        scene.add(boardFrame);
-
-        const boardFace = new THREE.Mesh(
-          new THREE.BoxGeometry(3.92, 1.65, 0.16),
-          new THREE.MeshStandardMaterial({ color: env.styleTier === 'primary-cartoon' ? '#166534' : '#0F172A', roughness: 0.4 }),
-        );
-        boardFace.position.set(-0.4, 2.25, -3.63);
-        boardFace.name = env.styleTier === 'primary-cartoon' ? 'green chalkboard' : 'smart display board';
-        scene.add(boardFace);
-
-        const table = buildCoffeeTable('obj-coffee-table', 'study table', env.accentColor);
-        table.position.set(0.3, 0, 0.45);
-        scene.add(table);
-
-        const bs = buildStockedBookshelf('obj-book');
-        bs.group.position.set(2.9, 0, -3.25);
-        disableOverlayRaycast(bs.group);
-        scene.add(bs.group);
-        bookshelfRig = bs;
-
-        const lamp = buildInteractiveFloorLamp('obj-lamp', false);
-        lamp.group.position.set(-3.4, 0, -2.2);
-        disableOverlayRaycast(lamp.group);
-        scene.add(lamp.group);
-        lampRig = lamp;
-
-        const door = buildInteractiveDoor('obj-door');
-        door.group.position.set(4.1, 0, 1.1);
-        door.group.rotation.y = -Math.PI / 2;
-        scene.add(door.group);
-        doorPivot = door.doorPivot;
-
-        const plant = buildIndoorPlant(1.0);
-        plant.position.set(-4.1, 0, -3.0);
-        scene.add(plant);
       } else {
-        // Outdoor Environments (Streets, Parks, Airport, Eco Bay, Future City)
-        const road = new THREE.Mesh(
-          new THREE.PlaneGeometry(16, 2.5),
-          new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.85 }),
-        );
-        road.rotation.x = -Math.PI / 2;
-        road.position.set(0, 0.015, 0.7);
-        road.receiveShadow = true;
-        scene.add(road);
+        // Dedicated 3D Environment Builder for ALL 29 non-Family-Room Cambridge presets!
+        const built = buildPresetEnvironment3D(scene, env, sceneConfig);
+        winGlassMat = built.winGlassMat;
+        customAnimatedParts = built.animatedParts;
+        customInteractiveHandles = built.interactiveHandles;
 
-        const table = buildCoffeeTable('obj-coffee-table', 'plaza bench table', env.accentColor);
-        table.position.set(0.3, 0, 0.45);
-        scene.add(table);
+        // Spawn interactive Bookshelf ONLY if this scene declares a pick-book object
+        const bookSpec = env.interactiveObjects.find((o) => o.interactiveType === 'pick-book');
+        if (bookSpec) {
+          const bs = buildStockedBookshelf(bookSpec.id);
+          bs.group.position.set(bookSpec.position3D.x, 0, bookSpec.position3D.z);
+          disableOverlayRaycast(bs.group);
+          scene.add(bs.group);
+          bookshelfRig = bs;
+        }
 
-        const building = buildCompositeBuilding(isFuture ? 'eco-tower' : isShop ? 'shop' : 'museum', env.accentColor);
-        building.position.set(2.8, 0, -2.3);
-        scene.add(building);
+        // Spawn interactive Lamp ONLY if this scene declares a toggle-lamp object
+        const lampSpec = env.interactiveObjects.find((o) => o.interactiveType === 'toggle-lamp');
+        if (lampSpec) {
+          const lamp = buildInteractiveFloorLamp(lampSpec.id, !env.isIndoor);
+          lamp.group.position.set(lampSpec.position3D.x, 0, lampSpec.position3D.z);
+          disableOverlayRaycast(lamp.group);
+          scene.add(lamp.group);
+          lampRig = lamp;
+        }
 
-        const treeLeft = buildCompositeTree(1.0);
-        treeLeft.position.set(-3.5, 0, -2.2);
-        scene.add(treeLeft);
-
-        const treeRight = buildCompositeTree(0.82);
-        treeRight.position.set(4.2, 0, 1.7);
-        scene.add(treeRight);
-
-        const lamp = buildInteractiveFloorLamp('obj-lamp', true);
-        lamp.group.position.set(-2.5, 0, -1.6);
-        disableOverlayRaycast(lamp.group);
-        scene.add(lamp.group);
-        lampRig = lamp;
+        // Spawn interactive Door ONLY if this scene declares a toggle-door object
+        const doorSpec = env.interactiveObjects.find((o) => o.interactiveType === 'toggle-door');
+        if (doorSpec) {
+          const door = buildInteractiveDoor(doorSpec.id);
+          door.group.position.set(doorSpec.position3D.x, 0, doorSpec.position3D.z);
+          door.group.rotation.y = -Math.PI / 2;
+          scene.add(door.group);
+          doorPivot = door.doorPivot;
+        }
       }
 
       // Target Zone Ring for spatial placement tasks
@@ -1717,9 +1590,9 @@ export const VirtualWorld3DEngine = React.forwardRef<VirtualWorld3DHandle, Virtu
       controls.enableDamping = !isSoftwareGl;
       controls.dampingFactor = 0.08;
       controls.maxPolarAngle = Math.PI * 0.47;
-      controls.minDistance = 2.6;
-      controls.maxDistance = 14.5;
-      controls.target.set(0, 1.0, -0.4);
+      controls.minDistance = sceneConfig.camera.minDistance;
+      controls.maxDistance = sceneConfig.camera.maxDistance;
+      controls.target.set(...sceneConfig.camera.target);
       controls.update();
 
       // =========================================================================
@@ -1727,8 +1600,8 @@ export const VirtualWorld3DEngine = React.forwardRef<VirtualWorld3DHandle, Virtu
       // =========================================================================
       const camFocus = {
         active: false,
-        camPos: new THREE.Vector3(0, 4.3, 6.8),
-        target: new THREE.Vector3(0, 1.0, -0.4),
+        camPos: new THREE.Vector3(...sceneConfig.camera.position),
+        target: new THREE.Vector3(...sceneConfig.camera.target),
         lambda: 4.5,
       };
 
@@ -2057,6 +1930,62 @@ export const VirtualWorld3DEngine = React.forwardRef<VirtualWorld3DHandle, Virtu
         return next;
       };
 
+      const focusOnObject = (objectId: string) => {
+        const objSpec = env.interactiveObjects.find((o) => o.id === objectId);
+        if (objSpec) {
+          const px = objSpec.position3D.x;
+          const py = Math.max(0.95, objSpec.position3D.y + 0.8);
+          const pz = objSpec.position3D.z;
+          const camOffsetX = px < 0 ? 2.1 : -2.1;
+          startCameraFocus(px + camOffsetX, py + 1.65, pz + 3.4, px, py * 0.8, pz, 4.6);
+          const handle = customInteractiveHandles.get(objectId);
+          if (handle) handle.pulseTimer = 1.4;
+          requestRender();
+          return;
+        }
+        const charSpec = env.characters.find((c) => c.id === objectId);
+        if (charSpec) {
+          const px = charSpec.position3D.x;
+          const pz = charSpec.position3D.z;
+          startCameraFocus(px + 1.6, 2.4, pz + 3.2, px, 1.05, pz, 4.6);
+          requestRender();
+        }
+      };
+
+      const triggerCustomAction = (action: VirtualWorldActionSpec) => {
+        const targetObj = env.interactiveObjects.find((o) => o.id === action.targetObjectId);
+        const fx = action.focusPoint3D?.x ?? targetObj?.position3D.x ?? 0;
+        const fy = action.focusPoint3D?.y ?? Math.max(1.0, (targetObj?.position3D.y ?? 0) + 0.9);
+        const fz = action.focusPoint3D?.z ?? targetObj?.position3D.z ?? 0;
+        const camOffsetX = fx < 0 ? 2.1 : -2.1;
+        startCameraFocus(fx + camOffsetX, fy + 1.55, fz + 3.35, fx, fy * 0.82, fz, 4.5);
+
+        const handle = customInteractiveHandles.get(action.targetObjectId);
+        if (handle) {
+          handle.pulseTimer = 1.6;
+        }
+        if (mainAvatarRig) {
+          const dx = fx - mainAvatarRig.group.position.x;
+          const dz = fz - mainAvatarRig.group.position.z;
+          if (Math.hypot(dx, dz) > 0.2) {
+            mainAvatarRig.group.rotation.y = Math.atan2(dx, dz);
+          }
+          mainAvatarRig.walkPulse = 0.65;
+        }
+
+        callbacksRef.current.onInteractionUpdate?.({
+          kind: 'custom',
+          actionId: action.id,
+          phase: 'done',
+          active: false,
+          state: true,
+          commandEn: action.commandEn,
+          resultEn: action.resultEn,
+        });
+        emitSnapshot();
+        requestRender();
+      };
+
       const triggerResetScene = () => {
         // Cancel any running animations cleanly
         bookAnim.active = false;
@@ -2090,7 +2019,15 @@ export const VirtualWorld3DEngine = React.forwardRef<VirtualWorld3DHandle, Virtu
 
         if (doorPivot) doorPivot.rotation.y = 0;
         controls.autoRotate = false;
-        startCameraFocus(0, 4.3, 6.8, 0, 1.0, -0.4, 6.0);
+        startCameraFocus(
+          sceneConfig.camera.position[0],
+          sceneConfig.camera.position[1],
+          sceneConfig.camera.position[2],
+          sceneConfig.camera.target[0],
+          sceneConfig.camera.target[1],
+          sceneConfig.camera.target[2],
+          6.0,
+        );
 
         emitSnapshot();
         requestRender();
@@ -2407,11 +2344,34 @@ export const VirtualWorld3DEngine = React.forwardRef<VirtualWorld3DHandle, Virtu
           }
         });
 
-        // 4. Smooth Door Swing Animation
+        // 4. Smooth Door Swing Animation + Custom Environment Animations & Pulse Rings
         if (doorPivot) {
           const targetRot = apiRef.current.doorOpen ? -Math.PI * 0.48 : 0;
           doorPivot.rotation.y = THREE.MathUtils.damp(doorPivot.rotation.y, targetRot, 8, dt);
         }
+
+        customAnimatedParts.forEach((part) => {
+          if (part.mode === 'spin-z') part.object.rotation.z += dt * part.speed;
+          else if (part.mode === 'spin-y') part.object.rotation.y += dt * part.speed;
+          else if (part.mode === 'bob') part.object.position.y = part.baseY + Math.sin(t * part.speed) * 0.08;
+          else if (part.mode === 'flicker') {
+            const sc = 0.92 + Math.sin(t * part.speed) * 0.14;
+            part.object.scale.set(1, sc, 1);
+          }
+        });
+
+        customInteractiveHandles.forEach((handle) => {
+          if (handle.pulseTimer > 0) {
+            handle.pulseTimer = Math.max(0, handle.pulseTimer - dt);
+            const p = Math.sin(handle.pulseTimer * 10) * 0.5 + 0.5;
+            handle.pulseRingMat.opacity = 0.5 + p * 0.48;
+            const s = 1 + Math.sin((handle.pulseTimer / 1.6) * Math.PI) * 0.05;
+            handle.group.scale.setScalar(s);
+          } else {
+            handle.pulseRingMat.opacity = 0.34;
+            handle.group.scale.setScalar(1);
+          }
+        });
 
         // 5. Smooth Shake-Free Camera Focus Damping (cancels on arrival or user drag)
         if (camFocus.active) {
@@ -2465,6 +2425,8 @@ export const VirtualWorld3DEngine = React.forwardRef<VirtualWorld3DHandle, Virtu
         triggerLampToggle,
         triggerBookToggle,
         triggerDoorToggle,
+        triggerCustomAction,
+        focusOnObject,
         triggerResetScene,
         cancelCameraFocus,
         requestRender,
@@ -2533,13 +2495,25 @@ export const VirtualWorld3DEngine = React.forwardRef<VirtualWorld3DHandle, Virtu
 
         if (curr.userData?.clickKind === 'object') {
           const objSpec = env.interactiveObjects.find((o) => o.id === curr?.userData.objectId);
-          const toggledState: { lampOn?: boolean; doorOpen?: boolean; bookPicked?: boolean } = {};
+          const toggledState: { lampOn?: boolean; doorOpen?: boolean; bookPicked?: boolean; customActionId?: string } = {};
           if (objSpec?.interactiveType === 'toggle-lamp') {
             toggledState.lampOn = triggerLampToggle();
           } else if (objSpec?.interactiveType === 'toggle-door') {
             toggledState.doorOpen = triggerDoorToggle();
           } else if (objSpec?.interactiveType === 'pick-book') {
             toggledState.bookPicked = triggerBookToggle();
+          } else if (objSpec?.interactiveType === 'custom-action' || objSpec?.actionId) {
+            const matchedAction = env.sceneActions.find(
+              (a) => a.id === objSpec.actionId || a.targetObjectId === objSpec.id,
+            );
+            if (matchedAction) {
+              triggerCustomAction(matchedAction);
+              toggledState.customActionId = matchedAction.id;
+            } else if (objSpec) {
+              focusOnObject(objSpec.id);
+            }
+          } else if (objSpec) {
+            focusOnObject(objSpec.id);
           }
           callbacksRef.current.onSceneClick?.({
             kind: 'object',

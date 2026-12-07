@@ -480,6 +480,38 @@ export interface CambridgeSpeakingSet {
   assessmentCriteria: string[];
 }
 
+export interface VirtualWorldActionSpec {
+  id: string;
+  labelVi: string;
+  labelEn: string;
+  activeLabelVi?: string;
+  commandEn: string;
+  resultEn: string;
+  resultVi: string;
+  targetObjectId: string;
+  engineAction: 'toggle-lamp' | 'toggle-door' | 'pick-book' | 'place-on' | 'place-under' | 'custom';
+  focusPoint3D?: { x: number; y: number; z: number };
+}
+
+export interface VirtualWorldDialogueLine {
+  speaker: string;
+  roleVi: string;
+  textEn: string;
+  textVi: string;
+}
+
+export interface VirtualWorldProgressRecord {
+  envId: string;
+  completedTaskIds: string[];
+  scorePercent: number;
+  status: 'not-started' | 'in-progress' | 'completed' | 'passed';
+  studySeconds: number;
+  practiceSeconds: number;
+  lastTaskIndex: number;
+  lastMode: '2d' | '3d';
+  updatedAt: number;
+}
+
 export interface VirtualWorldObjectSpec {
   id: string;
   nameEn: string;
@@ -487,7 +519,15 @@ export interface VirtualWorldObjectSpec {
   phonetic: string;
   exampleEn: string;
   actionHintVi: string;
-  interactiveType: 'inspect' | 'toggle-lamp' | 'toggle-door' | 'pick-book' | 'moveable' | 'character';
+  interactiveType:
+    | 'inspect'
+    | 'toggle-lamp'
+    | 'toggle-door'
+    | 'pick-book'
+    | 'moveable'
+    | 'character'
+    | 'custom-action';
+  actionId?: string;
   position2D: { x: number; y: number }; // percentage 0..100 for 2D mode
   position3D: { x: number; y: number; z: number };
   color: string;
@@ -517,6 +557,7 @@ export interface VirtualWorldTask {
   instructionEn: string;
   instructionVi: string;
   targetItemId?: string;
+  requiredActionId?: string;
   targetPosition?: { x: number; y: number; z: number };
   tolerance?: number;
   expectedKeywords?: string[];
@@ -524,6 +565,38 @@ export interface VirtualWorldTask {
   hintEn: string;
   modelAnswerEn: string;
 }
+
+export type VirtualWorldScenePreset =
+  | 'family-room'
+  | 'classroom'
+  | 'bedroom'
+  | 'toy-shop'
+  | 'zoo-park'
+  | 'house-interior'
+  | 'park-sunny'
+  | 'market-stalls'
+  | 'food-cafe'
+  | 'daily-routine'
+  | 'airport-terminal'
+  | 'hospital-clinic'
+  | 'around-town'
+  | 'holiday-adventure'
+  | 'restaurant'
+  | 'shopping-mall'
+  | 'public-transport'
+  | 'hotel-lobby'
+  | 'travel-agency'
+  | 'healthy-living'
+  | 'eco-protection'
+  | 'school-activities'
+  | 'job-interview-office'
+  | 'smart-city'
+  | 'heritage-museum'
+  | 'tech-life-lab'
+  | 'business-meeting'
+  | 'international-conference'
+  | 'sustainable-development'
+  | 'global-challenges';
 
 export interface VirtualWorldEnv {
   id: string;
@@ -534,43 +607,18 @@ export interface VirtualWorldEnv {
   primaryLevel: CambridgeLevel;
   cefrRange: string;
   topicEn: string;
+  topicVi: string;
+  durationMinutes: number;
   styleTier: VisualStyleTier;
-  scenePreset:
-    | 'family-room'
-    | 'house-interior'
-    | 'classroom'
-    | 'zoo-park'
-    | 'kitchen-cafe'
-    | 'toy-shop'
-    | 'fashion-boutique'
-    | 'bedroom-routine'
-    | 'weather-park'
-    | 'transport-street'
-    | 'neighbourhood'
-    | 'shopping-mall'
-    | 'restaurant'
-    | 'fitness-clinic'
-    | 'traffic-junction'
-    | 'festival-square'
-    | 'eco-park'
-    | 'weather-station'
-    | 'future-transit'
-    | 'world-plaza'
-    | 'modern-family-home'
-    | 'airport-terminal'
-    | 'heritage-museum'
-    | 'climate-lab'
-    | 'future-city'
-    | 'ai-innovation-lab'
-    | 'career-expo'
-    | 'job-interview-office'
-    | 'asean-summit'
-    | 'ecotourism-bay';
+  scenePreset: VirtualWorldScenePreset;
   heroImage: string;
   supports3D: boolean;
   objectiveVi: string;
   narrationEn: string;
   subtitleVi: string;
+  sentencePatterns: Array<{ patternEn: string; meaningVi: string }>;
+  dialogueScript: VirtualWorldDialogueLine[];
+  sceneActions: VirtualWorldActionSpec[];
   vocabulary: Array<{ word: string; phonetic: string; meaningVi: string; exampleEn: string }>;
   interactiveObjects: VirtualWorldObjectSpec[];
   characters: VirtualWorldCharacterSpec[];

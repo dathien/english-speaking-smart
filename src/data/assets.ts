@@ -25,6 +25,13 @@ export const GENERATED_ILLUSTRATIONS = {
   petFceSpeakingRoom: '/src/assets/images/cambridge_pet_fce_speaking_room_1795959244278.jpg',
   caeAcademicDebate: '/src/assets/images/cambridge_cae_academic_debate_1795959244806.jpg',
   airportTerminal: '/src/assets/images/cambridge_airport_travel_terminal_1795959245187.jpg',
+  // Bespoke 30-Environment Lab 2D/3D illustrations
+  labZooStarters: '/src/assets/images/lab_zoo_animals_starters_1796644206933.jpg',
+  labMarketMovers: '/src/assets/images/lab_market_stalls_movers_1796644207136.jpg',
+  labHospitalFlyers: '/src/assets/images/lab_hospital_clinic_flyers_1796644207889.jpg',
+  labRestaurantKet: '/src/assets/images/lab_restaurant_dining_ket_1796644210282.jpg',
+  labJobInterviewFce: '/src/assets/images/lab_job_interview_fce_1796644210382.jpg',
+  labGlobalConferenceCae: '/src/assets/images/lab_global_conference_cae_1796644211116.jpg',
 } as const;
 
 export const CAMBRIDGE_LEVELS_ORDER: CambridgeLevel[] = [

@@ -9,8 +9,23 @@ import type {
   SpeakingAssessment,
   Student,
   StudentWorkPhoto,
+  VirtualWorldProgressRecord,
 } from '../types';
 import { validateBackupPayload } from '../schemas/lessonSchema';
+
+export interface LabOfflinePackRecord {
+  envId: string;
+  primaryLevel: string;
+  cachedAt: number;
+  assetCount: number;
+  sizeKb: number;
+}
+
+export interface LabHotspotOverrideRecord {
+  envId: string;
+  positions: Record<string, { x: number; y: number }>;
+  updatedAt: number;
+}
 
 export class EnglishSpeakingSmartDB extends Dexie {
   customLessons!: Table<Lesson, string>;
@@ -22,6 +37,9 @@ export class EnglishSpeakingSmartDB extends Dexie {
   studentWorks!: Table<StudentWorkPhoto, string>;
   exitTicketSessions!: Table<ExitTicketSessionRecord, string>;
   appSettings!: Table<AppSettings, string>;
+  labProgress!: Table<VirtualWorldProgressRecord, string>;
+  labOfflinePacks!: Table<LabOfflinePackRecord, string>;
+  labHotspotOverrides!: Table<LabHotspotOverrideRecord, string>;
 
   constructor() {
     super('EnglishSpeakingSmartDB');
@@ -35,6 +53,20 @@ export class EnglishSpeakingSmartDB extends Dexie {
       studentWorks: 'id, lessonId, createdAt',
       exitTicketSessions: 'id, classId, lessonId, createdAt',
       appSettings: 'id',
+    });
+    this.version(2).stores({
+      customLessons: 'id, level, part, topic, updatedAt',
+      classes: 'id, level, createdAt',
+      students: 'id, classId, name, stars',
+      assignments: 'id, classId, lessonId, createdAt',
+      assessments: 'id, studentId, lessonId, level, createdAt',
+      recordings: 'id, lessonId, studentId, createdAt',
+      studentWorks: 'id, lessonId, createdAt',
+      exitTicketSessions: 'id, classId, lessonId, createdAt',
+      appSettings: 'id',
+      labProgress: 'envId, status, updatedAt',
+      labOfflinePacks: 'envId, primaryLevel, cachedAt',
+      labHotspotOverrides: 'envId, updatedAt',
     });
   }
 }

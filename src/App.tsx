@@ -441,6 +441,7 @@ const CambridgeAppShell: React.FC = () => {
   const [activeWorldEnvId, setActiveWorldEnvId] = useState<string | null>(null);
   const [worldEnvScope, setWorldEnvScope] = useState<'all' | 'level'>('all');
   const [worldRenderMode, setWorldRenderMode] = useState<'3d' | '2d'>('3d');
+  const [labCatalogReturnTick, setLabCatalogReturnTick] = useState(0);
 
   const [gameCategoryFilter, setGameCategoryFilter] = useState<'all' | GameMetadata['category']>('all');
   const [gameLevelOnly, setGameLevelOnly] = useState(false);
@@ -539,6 +540,7 @@ const CambridgeAppShell: React.FC = () => {
     });
     setActiveYLELesson(null);
     setActiveSpeakingSet(null);
+    setActiveWorldEnvId(null);
     setSpeakingPartFilter('all');
   }, [level]);
 
@@ -600,6 +602,10 @@ const CambridgeAppShell: React.FC = () => {
         setTeacherSection('overview');
         setTeacherGroupFilter('all');
       }
+      if (nextRoute === 'virtual-world') {
+        setActiveWorldEnvId(null);
+        setLabCatalogReturnTick((t) => t + 1);
+      }
     },
     [route, canNavigateAway],
   );
@@ -610,6 +616,8 @@ const CambridgeAppShell: React.FC = () => {
       if (tab === 'practice') {
         if (route !== 'virtual-world' && !canNavigateAway()) return;
         setActiveSkill(tab);
+        setActiveWorldEnvId(null);
+        setLabCatalogReturnTick((t) => t + 1);
         setRoute('virtual-world');
         return;
       }
@@ -715,14 +723,22 @@ const CambridgeAppShell: React.FC = () => {
           {
             id: 'vw-all',
             label: 'Tất cả 30 môi trường',
-            active: worldEnvScope === 'all',
-            onClick: () => setWorldEnvScope('all'),
+            active: worldEnvScope === 'all' && !activeWorldEnvId,
+            onClick: () => {
+              setWorldEnvScope('all');
+              setActiveWorldEnvId(null);
+              setLabCatalogReturnTick((t) => t + 1);
+            },
           },
           {
             id: 'vw-level',
             label: `Theo cấp độ ${levelMeta.shortName}`,
-            active: worldEnvScope === 'level',
-            onClick: () => setWorldEnvScope('level'),
+            active: worldEnvScope === 'level' && !activeWorldEnvId,
+            onClick: () => {
+              setWorldEnvScope('level');
+              setActiveWorldEnvId(null);
+              setLabCatalogReturnTick((t) => t + 1);
+            },
           },
           {
             id: 'vw-3d',
@@ -956,6 +972,7 @@ const CambridgeAppShell: React.FC = () => {
     handleSelectSkillTab,
     worldEnvScope,
     worldRenderMode,
+    activeWorldEnvId,
     gameCategoryFilter,
     gameLevelOnly,
     examTab,
@@ -1378,8 +1395,8 @@ const CambridgeAppShell: React.FC = () => {
                   ttsRate={settings.ttsRate}
                   onBack={() => setActiveUnit(null)}
                   onOpenVirtualWorld={(envId) => {
-                    if (envId) setActiveWorldEnvId(envId);
                     handleNavigateRoute('virtual-world');
+                    if (envId) setActiveWorldEnvId(envId);
                   }}
                 />
               </Suspense>
@@ -1619,6 +1636,9 @@ const CambridgeAppShell: React.FC = () => {
               ttsRate={settings.ttsRate}
               externalEnvScope={worldEnvScope}
               externalRenderMode={worldRenderMode}
+              catalogReturnTick={labCatalogReturnTick}
+              onRenderModeChange={setWorldRenderMode}
+              onActiveEnvChange={setActiveWorldEnvId}
             />
           </Suspense>
         )}
